@@ -3,7 +3,7 @@ const D = window.SAGE;
 const KEY = "academie-sage100-v1";
 const $ = (s, r = document) => r.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const nf = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const fmt = n => nf.format(n || 0);
 const num = v => { const x = parseFloat(String(v || "").replace(/[\s  ]/g, "").replace(",", ".")); return isFinite(x) ? Math.round(x * 100) / 100 : 0; };
 const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
@@ -178,7 +178,7 @@ function sim() {
 <section class="band"><div class="wrap">
   <div class="simhead">
     <div><h1>Simulateur de saisie</h1>
-    <p>Saisissez l'écriture comme dans <b>Traitement › Saisie des journaux</b>. Les comptes se complètent à 6 chiffres à la sortie du champ, comme dans Sage. Pensez au compte tiers sur les lignes 401, 404 et 411.</p></div>
+    <p>Saisissez l'écriture comme dans <b>Traitement › Saisie des journaux</b>. Les comptes se complètent à 6 chiffres à la sortie du champ, comme dans Sage. Pensez au compte tiers sur les lignes 401, 481 et 411.</p></div>
     <p class="mute">${D.exercices.filter(e => st.ex[e.id]).length} exercice(s) réussi(s) sur ${D.exercices.length}</p>
   </div>
   <div class="exlist" role="list">${D.exercices.map(e => `<button role="listitem" data-id="${e.id}" class="${e.id === ex.id ? "on " : ""}${st.ex[e.id] ? "done" : ""}">${esc(e.t)} </button>`).join("")}</div>
@@ -252,7 +252,7 @@ function focusRow(i) { const r = document.querySelector(`#rows tr[data-i="${i}"]
 function renderRows() {
   $("#rows").innerHTML = simState.rows.map((r, i) => `<tr data-i="${i}" class="${r.cls || ""}">
     <td><input data-f="j" value="${esc(r.j)}" aria-label="Jour ligne ${i + 1}" inputmode="numeric" maxlength="2"></td>
-    <td><input data-f="c" value="${esc(r.c)}" list="dlc" aria-label="Compte général ligne ${i + 1}" inputmode="numeric" placeholder="ex. 607"><span class="lbl">${esc(acctLabel(r.c))}</span></td>
+    <td><input data-f="c" value="${esc(r.c)}" list="dlc" aria-label="Compte général ligne ${i + 1}" inputmode="numeric" placeholder="ex. 601"><span class="lbl">${esc(acctLabel(r.c))}</span></td>
     <td><input data-f="t" value="${esc(r.t)}" list="dlt" aria-label="Compte tiers ligne ${i + 1}"></td>
     <td><input data-f="l" value="${esc(r.l)}" aria-label="Libellé ligne ${i + 1}"></td>
     <td class="amt"><input data-f="d" value="${esc(r.d)}" inputmode="decimal" aria-label="Débit ligne ${i + 1}"></td>

@@ -20,6 +20,6 @@ python3 -m http.server 8000
 
 ## Modifier le contenu
 
-Tout le contenu pédagogique est dans `js/data.js` : modules et leçons, plan comptable simplifié, exercices du simulateur, questions de quiz et glossaire. La logique est dans `js/app.js`, le style dans `css/style.css`.
+Tout le contenu pédagogique est dans `js/data.js` : modules et leçons, plan de comptes SYSCOHADA simplifié, exercices du simulateur, questions de quiz et glossaire. La logique est dans `js/app.js`, le style dans `css/style.css`.
 
-Application indépendante, non affiliée à Sage. Les chemins de menus correspondent à Sage 100 (100c à 2024) et peuvent varier selon la version. Plan comptable : PCG français.
+Application indépendante, non affiliée à Sage. Les chemins de menus correspondent à Sage 100 (100c à 2024) et peuvent varier selon la version. Référentiel : SYSCOHADA révisé (OHADA), montants en FCFA, TVA à 18 % par défaut.
