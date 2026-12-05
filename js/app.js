@@ -1,0 +1,420 @@
+{
+const D = window.SAGE;
+const KEY = "academie-sage100-v1";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nf = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = n => nf.format(n || 0);
+const num = v => { const x = parseFloat(String(v || "").replace(/[\s  ]/g, "").replace(",", ".")); return isFinite(x) ? Math.round(x * 100) / 100 : 0; };
+const shuffle = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
+const SHORT_N = ["Bases", "Structure", "Saisie", "Traitem.", "États", "Clôture", "Gestion", "Paie", "Immos", "Expert"];
+const SHORT = ["Prise en main", "Structure", "Saisie", "Traitements", "États", "Clôture", "Gestion co.", "Paie", "Immos, tréso", "Expert"];
+
+/* ---------- Données dérivées ---------- */
+const LESSONS = [];
+D.modules.forEach((m, mi) => m.lecons.forEach(l => LESSONS.push(Object.assign(l, { mod: m, mi }))));
+const byId = id => LESSONS.find(l => l.id === id);
+const exById = id => D.exercices.find(e => e.id === id);
+
+/* ---------- État persistant ---------- */
+let st = { done: {}, ex: {}, best: {}, last: null };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} renderLevel(); };
+const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) st = Object.assign(st, s); } catch (e) {} };
+
+const modPct = m => Math.round(100 * m.lecons.filter(l => st.done[l.id]).length / m.lecons.length);
+function score() {
+  const l = LESSONS.filter(x => st.done[x.id]).length / LESSONS.length;
+  const e = D.exercices.filter(x => st.ex[x.id]).length / D.exercices.length;
+  const q = (st.best.exam || 0) / 100;
+  return Math.round(100 * (l * .6 + e * .25 + q * .15));
+}
+const LEVELS = [["Débutant", 0, "Découvre l'interface"], ["Utilisateur", 25, "Saisit et contrôle seul"], ["Confirmé", 55, "Clôture et paramètre"], ["Expert", 85, "Diagnostique et forme"]];
+const level = s => LEVELS.filter(x => s >= x[1]).pop();
+function renderLevel() { const s = score(); $("#lvl").innerHTML = `Niveau <b>${level(s)[0]}</b> <span class="mute">${s} %</span>`; }
+
+/* ---------- Routage ---------- */
+const app = $("#app");
+let view = "";
+function route() {
+  const h = (location.hash || "#parcours").slice(1);
+  let v = h;
+  if (h.startsWith("lecon-") && byId(h.slice(6))) { v = "parcours"; lesson(h.slice(6)); }
+  else if (h === "saisie") sim();
+  else if (h === "quiz") quiz();
+  else if (h === "glossaire") glossary();
+  else if (h === "progression") progress();
+  else { v = "parcours"; home(); }
+  view = v;
+  document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Parcours ---------- */
+function nextLesson() { return LESSONS.find(l => !st.done[l.id]) || LESSONS[LESSONS.length - 1]; }
+function home() {
+  const nx = nextLesson(), total = LESSONS.filter(l => st.done[l.id]).length;
+  app.innerHTML = `
+<section class="band"><div class="wrap">
+  <div class="hero">
+    <div><h1>Devenez expert Sage 100</h1>
+    <p>Dix modules, du premier écran à la clôture d'exercice : chaque leçon donne le chemin exact dans les menus, les écritures types, une astuce de terrain et une question de contrôle. Entraînez-vous ensuite dans le simulateur de saisie et validez votre niveau à l'examen blanc.</p></div>
+    <div class="resume">
+      <h3>${total ? "Reprendre" : "Commencer"} : ${esc(nx.t)}</h3>
+      <p class="mute">Module ${nx.mi + 1} · ${esc(nx.mod.t)} · ${total} leçon${total > 1 ? "s" : ""} terminée${total > 1 ? "s" : ""} sur ${LESSONS.length}</p>
+      <div class="row"><a class="btn pri" href="#lecon-${nx.id}">Ouvrir la leçon</a><a class="btn" href="#saisie">Simulateur</a></div>
+    </div>
+  </div>
+  <div class="route"><div class="fig" id="routefig"><svg id="routesvg" role="img" aria-label="Avancement par module"></svg></div></div>
+  <div class="mods">${D.modules.map((m, i) => `
+    <article class="mod">
+      <span class="tag">Module ${i + 1} · ${m.niv}</span>
+      <h3>${esc(m.t)}</h3>
+      <p class="mute" style="margin:0">${esc(m.d)}</p>
+      <div class="meter" aria-label="${modPct(m)} % terminé"><i style="width:${modPct(m)}%"></i></div>
+      <ul>${m.lecons.map(l => `<li><span class="dot${st.done[l.id] ? " f" : ""}"></span><a href="#lecon-${l.id}">${esc(l.t)}</a></li>`).join("")}</ul>
+    </article>`).join("")}
+  </div>
+</div></section>`;
+  drawRoute();
+}
+let routeObs = null;
+function drawRoute() {
+  const s = $("#routesvg"), box = $("#routefig");
+  if (!s) return;
+  const draw = () => {
+    const W = s.clientWidth;
+    if (W < 200) return;
+    const cols = W < 560 ? 5 : 10, rows = 10 / cols, rowH = 120;
+    box.style.minHeight = rows * rowH + "px";
+    const H = rows * rowH, pad = cols === 5 ? 30 : 56, step = (W - 2 * pad) / (cols - 1), r = Math.min(20, step / 3.2);
+    const cur = D.modules.findIndex(m => modPct(m) < 100);
+    let out = "";
+    for (let row = 0; row < rows; row++) {
+      const y = row * rowH + 36;
+      out += `<line x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" stroke="var(--ink)" stroke-width="3"/>`;
+    }
+    D.modules.forEach((m, i) => {
+      const row = Math.floor(i / cols), col = i % cols;
+      const x = pad + col * step, y = row * rowH + 36, p = modPct(m) / 100;
+      out += `<a href="#lecon-${m.lecons[0].id}" aria-label="${esc(m.t)}">
+        <clipPath id="cp${i}"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath>
+        ${i === cur ? `<circle cx="${x}" cy="${y}" r="${r + 7}" fill="var(--accent)"/>` : ""}
+        <circle cx="${x}" cy="${y}" r="${r}" fill="var(--bg)" stroke="var(--ink)" stroke-width="2.5"/>
+        <rect x="${x - r}" y="${y + r - 2 * r * p}" width="${2 * r}" height="${2 * r * p}" fill="var(--ink)" clip-path="url(#cp${i})"/>
+        <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${p > .55 ? "var(--bg)" : "var(--ink)"}" style="stroke:none">${i + 1}</text>
+        <text x="${x}" y="${y + r + 24}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${esc((cols === 5 ? SHORT_N : SHORT)[i])}</text>
+        <text x="${x}" y="${y + r + 42}" text-anchor="middle" font-size="13" fill="var(--mute)">${Math.round(p * 100)} %</text></a>`;
+    });
+    s.innerHTML = out;
+  };
+  if (routeObs) routeObs.disconnect();
+  routeObs = new ResizeObserver(draw);
+  routeObs.observe(s);
+}
+
+/* ---------- Leçon ---------- */
+function lesson(id) {
+  const l = byId(id), m = l.mod, idx = LESSONS.indexOf(l);
+  const prev = LESSONS[idx - 1], next = LESSONS[idx + 1];
+  st.last = id; save();
+  const ex = l.ex && exById(l.ex);
+  app.innerHTML = `
+<section class="band"><div class="wrap lesson">
+  <aside class="side" id="side">
+    <a href="#parcours" class="mute">← Tous les modules</a>
+    <h3 style="margin-top:12px">Module ${l.mi + 1} · ${esc(m.t)}</h3>
+    <button class="toggle" id="sidebtn" style="margin-top:10px" aria-expanded="false">Leçons du module</button>
+    <ol>${m.lecons.map(x => `<li><a href="#lecon-${x.id}" class="${x.id === id ? "on" : ""}"><span class="dot${st.done[x.id] ? " f" : ""}"></span>${esc(x.t)}</a></li>`).join("")}</ol>
+  </aside>
+  <article class="read">
+    <span class="mute">${m.niv} · leçon ${m.lecons.indexOf(l) + 1} sur ${m.lecons.length}</span>
+    <h1 style="margin-top:6px">${esc(l.t)}</h1>
+    <p class="lead">${esc(l.lead)}</p>
+    <div class="path" aria-label="Chemin dans Sage">${l.path.map(p => `<span>${esc(p)}</span>`).join("")}</div>
+    <div class="content">${l.html}</div>
+    <div class="tip"><b>Astuce d'expert</b>${esc(l.tip)}</div>
+    <div class="keep"><b>À retenir</b><ul>${l.keep.map(k => `<li>${esc(k)}</li>`).join("")}</ul></div>
+    <div class="check" id="chk">
+      <b>Question de contrôle</b>
+      <p style="font-size:18px;font-weight:600">${esc(l.chk.q)}</p>
+      <div class="opts">${l.chk.o.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}</div>
+      <div id="chkfb"></div>
+    </div>
+    ${ex ? `<p><a class="btn" href="#saisie" id="goex">S'entraîner : ${esc(ex.t)} →</a></p>` : ""}
+    <div class="nav2">
+      ${prev ? `<a class="btn" href="#lecon-${prev.id}">← ${esc(prev.t)}</a>` : "<span></span>"}
+      <button class="pri" id="donebtn">${st.done[id] ? "Leçon terminée ✓ · suivante" : "Terminer la leçon"}${next ? " →" : ""}</button>
+    </div>
+  </article>
+</div></section>`;
+  $("#sidebtn").onclick = e => { const o = $("#side").classList.toggle("open"); e.target.setAttribute("aria-expanded", o); };
+  $("#chk").addEventListener("click", e => {
+    const b = e.target.closest(".opt"); if (!b || $("#chk").dataset.ok) return;
+    const i = +b.dataset.i, good = i === l.chk.a;
+    b.classList.add(good ? "good" : "wrong");
+    if (good) { $("#chk").dataset.ok = 1; document.querySelectorAll("#chk .opt").forEach(x => x.disabled = x !== b); }
+    $("#chkfb").innerHTML = `<div class="fb ${good ? "good" : "wrong"}"><b>${good ? "Exact." : "Pas tout à fait, réessayez."}</b> ${good ? esc(l.chk.e) : ""}</div>`;
+  });
+  if (ex) $("#goex").onclick = () => { simState.id = ex.id; simReset(); };
+  $("#donebtn").onclick = () => { st.done[id] = true; save(); location.hash = next ? "lecon-" + next.id : "progression"; };
+}
+
+/* ---------- Simulateur ---------- */
+const simState = { id: D.exercices[0].id, rows: [], shown: false };
+function blankRow(ex) { return { j: ex.date.slice(0, 2), c: "", t: "", l: ex.t, d: "", cr: "" }; }
+function simReset() { const ex = exById(simState.id); simState.rows = ex.l.map(() => blankRow(ex)); simState.shown = false; simState.res = null; }
+const strip0 = v => v.replace(/0+$/, "");
+function acctLabel(v) {
+  if (!v) return "";
+  if (D.comptes[v]) return D.comptes[v];
+  const s = strip0(v); let best = "", bl = 0;
+  for (const k in D.comptes) { const ks = strip0(k); if ((s.startsWith(ks) || ks.startsWith(s)) && Math.min(ks.length, s.length) > bl && s.length >= 3) { best = D.comptes[k]; bl = Math.min(ks.length, s.length); } }
+  return best ? best + " (approx.)" : "Compte hors plan simplifié";
+}
+function sim() {
+  if (!simState.rows.length) simReset();
+  const ex = exById(simState.id);
+  app.innerHTML = `
+<section class="band"><div class="wrap">
+  <div class="simhead">
+    <div><h1>Simulateur de saisie</h1>
+    <p>Saisissez l'écriture comme dans <b>Traitement › Saisie des journaux</b>. Les comptes se complètent à 6 chiffres à la sortie du champ, comme dans Sage. Pensez au compte tiers sur les lignes 401, 404 et 411.</p></div>
+    <p class="mute">${D.exercices.filter(e => st.ex[e.id]).length} exercice(s) réussi(s) sur ${D.exercices.length}</p>
+  </div>
+  <div class="exlist" role="list">${D.exercices.map(e => `<button role="listitem" data-id="${e.id}" class="${e.id === ex.id ? "on " : ""}${st.ex[e.id] ? "done" : ""}">${esc(e.t)} </button>`).join("")}</div>
+  <div class="brief">
+    <div class="meta"><span>Journal ${ex.j}</span><span>Date ${ex.date}</span><span>Niveau ${ex.niv}</span></div>
+    <p>${esc(ex.e)}</p>
+  </div>
+  <div class="win">
+    <div class="winbar"><span>Saisie des journaux · ${ex.j} · ${ex.date.slice(3) === "12" ? "Décembre" : "Mars"}</span><span>Exercice en cours</span></div>
+    <div class="menus" aria-hidden="true"><span>Fichier</span><span>Édition</span><span>Structure</span><span>Traitement</span><span>État</span><span>Fenêtre</span><span>?</span></div>
+    <div class="scroll"><table class="grid" id="grid">
+      <thead><tr><th style="width:60px">Jour</th><th style="width:150px">Compte général</th><th style="width:130px">Compte tiers</th><th>Libellé</th><th class="n" style="width:130px">Débit</th><th class="n" style="width:130px">Crédit</th><th style="width:40px"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="totals" id="totals"></div>
+  </div>
+  <div class="simbar">
+    <button id="addrow">+ Ajouter une ligne</button>
+    <button class="pri" id="validate">Valider l'écriture</button>
+    <button id="hint">Indice</button>
+    <button id="solution">Voir la solution</button>
+    <button id="clear">Effacer</button>
+  </div>
+  <div id="simres"></div>
+  <datalist id="dlc">${Object.entries(D.comptes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</datalist>
+  <datalist id="dlt">${Object.entries(D.tiers).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</datalist>
+</div></section>`;
+  renderRows(); renderTotals(); if (simState.res) showRes(simState.res);
+  $(".exlist").onclick = e => { const b = e.target.closest("button"); if (!b) return; simState.id = b.dataset.id; simReset(); sim(); };
+  $("#addrow").onclick = () => { simState.rows.push(blankRow(ex)); renderRows(); focusRow(simState.rows.length - 1); };
+  $("#clear").onclick = () => { simReset(); sim(); };
+  $("#validate").onclick = validate;
+  $("#hint").onclick = () => showRes({ k: "hint", h: `<b>Indice.</b> Il faut ${ex.l.length} lignes, sur les comptes : ${ex.l.map(x => `<code>${x.c[0].padEnd(6, "0")}</code> ${esc(acctLabel(x.c[0].padEnd(6, "0")))}`).join(", ")}. À vous de trouver le sens et les montants.` });
+  $("#solution").onclick = () => {
+    simState.rows = ex.l.map(x => ({ j: ex.date.slice(0, 2), c: x.c[0].padEnd(6, "0"), t: x.t || "", l: ex.t, d: x.s === "D" ? fmt(x.m) : "", cr: x.s === "C" ? fmt(x.m) : "" }));
+    simState.shown = true; renderRows(); renderTotals();
+    showRes({ k: "hint", h: `<b>Solution.</b> ${esc(ex.x)} <span class="mute">Effacez et refaites-la de mémoire pour valider l'exercice.</span>` });
+  };
+  const tb = $("#rows");
+  tb.addEventListener("input", e => {
+    const i = +e.target.closest("tr").dataset.i, f = e.target.dataset.f;
+    simState.rows[i][f] = e.target.value;
+    if (f === "c") e.target.parentNode.querySelector(".lbl").textContent = acctLabel(e.target.value);
+    if (f === "d" || f === "cr") renderTotals();
+    e.target.closest("tr").classList.remove("good", "bad");
+  });
+  tb.addEventListener("focusout", e => {
+    const t = e.target; if (!t.dataset || !t.dataset.f) return;
+    const i = +t.closest("tr").dataset.i;
+    if (t.dataset.f === "c" && /^\d{1,5}$/.test(t.value)) { t.value = t.value.padEnd(6, "0"); simState.rows[i].c = t.value; t.parentNode.querySelector(".lbl").textContent = acctLabel(t.value); }
+    if (t.dataset.f === "t") { t.value = t.value.toUpperCase(); simState.rows[i].t = t.value; }
+    if ((t.dataset.f === "d" || t.dataset.f === "cr") && t.value.trim()) { t.value = fmt(num(t.value)); simState.rows[i][t.dataset.f] = t.value; renderTotals(); }
+  });
+  tb.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const tr = e.target.closest("tr"), i = +tr.dataset.i;
+    const ins = [...tr.querySelectorAll("input")], k = ins.indexOf(e.target);
+    if (k < ins.length - 1) { ins[k + 1].focus(); return; }
+    if (i === simState.rows.length - 1) { simState.rows.push(blankRow(ex)); renderRows(); }
+    focusRow(i + 1);
+  });
+  tb.addEventListener("click", e => {
+    const b = e.target.closest(".del"); if (!b) return;
+    simState.rows.splice(+b.closest("tr").dataset.i, 1);
+    if (!simState.rows.length) simState.rows.push(blankRow(ex));
+    renderRows(); renderTotals();
+  });
+}
+function focusRow(i) { const r = document.querySelector(`#rows tr[data-i="${i}"] input[data-f=c]`); if (r) r.focus(); }
+function renderRows() {
+  $("#rows").innerHTML = simState.rows.map((r, i) => `<tr data-i="${i}" class="${r.cls || ""}">
+    <td><input data-f="j" value="${esc(r.j)}" aria-label="Jour ligne ${i + 1}" inputmode="numeric" maxlength="2"></td>
+    <td><input data-f="c" value="${esc(r.c)}" list="dlc" aria-label="Compte général ligne ${i + 1}" inputmode="numeric" placeholder="ex. 607"><span class="lbl">${esc(acctLabel(r.c))}</span></td>
+    <td><input data-f="t" value="${esc(r.t)}" list="dlt" aria-label="Compte tiers ligne ${i + 1}"></td>
+    <td><input data-f="l" value="${esc(r.l)}" aria-label="Libellé ligne ${i + 1}"></td>
+    <td class="amt"><input data-f="d" value="${esc(r.d)}" inputmode="decimal" aria-label="Débit ligne ${i + 1}"></td>
+    <td class="amt"><input data-f="cr" value="${esc(r.cr)}" inputmode="decimal" aria-label="Crédit ligne ${i + 1}"></td>
+    <td><button class="del" title="Supprimer la ligne" aria-label="Supprimer la ligne ${i + 1}">×</button></td></tr>`).join("");
+}
+function renderTotals() {
+  const td = simState.rows.reduce((s, r) => s + num(r.d), 0), tc = simState.rows.reduce((s, r) => s + num(r.cr), 0);
+  const diff = Math.round((td - tc) * 100) / 100, eq = diff === 0 && td > 0;
+  $("#totals").innerHTML = `<div><small>Total débit</small><b>${fmt(td)}</b></div><div><small>Total crédit</small><b>${fmt(tc)}</b></div>
+    <div class="${eq ? "eq" : diff ? "ko" : ""}"><small>${eq ? "Pièce équilibrée" : "Solde de la pièce"}</small><b>${fmt(Math.abs(diff))} ${diff > 0 ? "D" : diff < 0 ? "C" : ""}</b></div>`;
+}
+function showRes(r) { simState.res = r; $("#simres").innerHTML = `<div class="result ${r.k === "ok" ? "good" : r.k === "ko" ? "wrong" : ""}" style="${r.k === "hint" ? "background:var(--plane2)" : ""}">${r.h}</div>`; }
+function validate() {
+  const ex = exById(simState.id);
+  const lines = simState.rows.map((r, i) => ({ i, c: r.c.trim(), t: r.t.trim().toUpperCase(), d: num(r.d), cr: num(r.cr) })).filter(x => x.c || x.d || x.cr);
+  simState.rows.forEach(r => r.cls = "");
+  if (!lines.length) return showRes({ k: "ko", h: "Aucune ligne saisie." });
+  const msgs = [];
+  lines.forEach(x => { if (x.d && x.cr) msgs.push(`Ligne ${x.i + 1} : une ligne porte soit un débit, soit un crédit, pas les deux.`); });
+  const td = lines.reduce((s, x) => s + x.d, 0), tc = lines.reduce((s, x) => s + x.cr, 0);
+  const bal = Math.abs(td - tc) < .005;
+  if (!bal) msgs.push(`La pièce n'est pas équilibrée (écart de ${fmt(Math.abs(td - tc))}). Sage refuserait de l'enregistrer.`);
+  const used = new Set(); let ok = 0;
+  const warn = [];
+  ex.l.forEach(exp => {
+    const m = lines.find(x => !used.has(x.i) && exp.c.some(c => x.c.startsWith(c)) && (exp.s === "D" ? x.d === exp.m && !x.cr : x.cr === exp.m && !x.d));
+    if (m) {
+      used.add(m.i); ok++; simState.rows[m.i].cls = "good";
+      if (exp.t && m.t !== exp.t) warn.push(`Ligne ${m.i + 1} : sur un compte collectif, renseignez le compte tiers <code>${exp.t}</code>, sinon la balance tiers ne correspondra pas au collectif.`);
+    }
+  });
+  lines.filter(x => !used.has(x.i)).forEach(x => {
+    simState.rows[x.i].cls = "bad";
+    const sameAcct = ex.l.some(exp => exp.c.some(c => x.c.startsWith(c)));
+    msgs.push(`Ligne ${x.i + 1} : ${sameAcct ? "le compte est attendu, mais vérifiez le sens (débit / crédit) ou le montant." : x.c ? `le compte <code>${esc(x.c)}</code> n'est pas celui attendu ici.` : "compte général manquant."}`);
+  });
+  renderRows();
+  const success = ok === ex.l.length && used.size === lines.length && bal;
+  if (success) {
+    if (!simState.shown) { st.ex[ex.id] = true; save(); document.querySelector(`.exlist button[data-id="${ex.id}"]`).classList.add("done"); }
+    const nx = D.exercices.find(e => !st.ex[e.id]);
+    showRes({ k: "ok", h: `<b>Écriture correcte${simState.shown ? " (après consultation de la solution, non comptée)" : ""}.</b> ${esc(ex.x)}${warn.length ? `<p>${warn.join("<br>")}</p>` : ""}${nx ? `<p><button class="pri" id="nextex">Exercice suivant : ${esc(nx.t)}</button></p>` : "<p>Tous les exercices sont réussis.</p>"}` });
+    if (nx) $("#nextex").onclick = () => { simState.id = nx.id; simReset(); sim(); };
+  } else {
+    showRes({ k: "ko", h: `<b>${ok} ligne${ok > 1 ? "s" : ""} correcte${ok > 1 ? "s" : ""} sur ${ex.l.length} attendue${ex.l.length > 1 ? "s" : ""}.</b><p>${msgs.concat(warn).join("<br>") || "Il manque des lignes."}</p>` });
+  }
+}
+
+/* ---------- Quiz ---------- */
+const qz = { run: null };
+function pool(mid) {
+  const fromLessons = LESSONS.filter(l => !mid || l.mod.id === mid).map(l => ({ q: l.chk.q, o: l.chk.o, a: l.chk.a, e: l.chk.e, m: l.mod.id }));
+  return fromLessons.concat(D.quiz.filter(x => !mid || x.m === mid));
+}
+function startQuiz(key) {
+  const mid = key === "exam" ? null : key;
+  const qs = shuffle(pool(mid)).slice(0, key === "exam" ? 20 : 8).map(q => { const ord = shuffle(q.o.map((_, i) => i)); return Object.assign({}, q, { ord }); });
+  qz.run = { key, qs, i: 0, good: 0, answered: false, wrong: [] };
+  quiz();
+}
+function quiz() {
+  const r = qz.run;
+  if (!r) {
+    app.innerHTML = `<section class="band"><div class="wrap">
+      <h1>Quiz et examen blanc</h1>
+      <p style="max-width:62ch">Huit questions par module, ou vingt questions tirées de tout le programme pour l'examen blanc. Visez 80 % pour considérer un module maîtrisé.</p>
+      <div class="picks">
+        <button class="pick big" data-k="exam"><b>Examen blanc</b><span>20 questions, tout le programme${st.best.exam != null ? ` · meilleur score ${st.best.exam} %` : ""}</span></button>
+        ${D.modules.map((m, i) => `<button class="pick" data-k="${m.id}"><b>${i + 1}. ${esc(m.t)}</b><span>${pool(m.id).length} questions${st.best[m.id] != null ? ` · meilleur score ${st.best[m.id]} %` : ""}</span></button>`).join("")}
+      </div></div></section>`;
+    $(".picks").onclick = e => { const b = e.target.closest(".pick"); if (b) startQuiz(b.dataset.k); };
+    return;
+  }
+  const title = r.key === "exam" ? "Examen blanc" : D.modules.find(m => m.id === r.key).t;
+  if (r.i >= r.qs.length) {
+    const pct = Math.round(100 * r.good / r.qs.length);
+    st.best[r.key] = Math.max(st.best[r.key] || 0, pct); save();
+    app.innerHTML = `<section class="band"><div class="wrap"><h1>${esc(title)} : résultat</h1>
+      <div class="qcard"><div class="score">${pct} %</div>
+      <p style="font-size:18px">${r.good} bonne${r.good > 1 ? "s" : ""} réponse${r.good > 1 ? "s" : ""} sur ${r.qs.length}. ${pct >= 80 ? "Module maîtrisé." : pct >= 50 ? "Bonne base : relisez les points ci-dessous." : "Reprenez les leçons concernées puis retentez."}</p>
+      ${r.wrong.length ? `<div class="review"><b>À revoir</b><ul>${r.wrong.map(q => `<li><b>${esc(q.q)}</b><br>Réponse : ${esc(q.o[q.a])}. <span class="mute">${esc(q.e)}</span></li>`).join("")}</ul></div>` : ""}
+      <div class="row" style="margin-top:16px"><button class="pri" id="again">Recommencer</button><button id="back">Autres quiz</button></div></div></div></section>`;
+    $("#again").onclick = () => startQuiz(r.key);
+    $("#back").onclick = () => { qz.run = null; quiz(); };
+    return;
+  }
+  const q = r.qs[r.i];
+  app.innerHTML = `<section class="band"><div class="wrap"><h1>${esc(title)}</h1>
+    <div class="qcard">
+      <div class="qtop"><span>Question ${r.i + 1} sur ${r.qs.length}</span><span>${r.good} bonne${r.good > 1 ? "s" : ""} réponse${r.good > 1 ? "s" : ""}</span></div>
+      <div class="qprog"><i style="width:${100 * r.i / r.qs.length}%"></i></div>
+      <p class="q">${esc(q.q)}</p>
+      <div class="opts" id="qopts">${q.ord.map(i => `<button class="opt" data-i="${i}">${esc(q.o[i])}</button>`).join("")}</div>
+      <div id="qfb"></div>
+      <div class="row" style="margin-top:16px;justify-content:space-between"><button id="quit">Abandonner</button><button class="pri" id="qnext" disabled>Question suivante →</button></div>
+    </div></div></section>`;
+  $("#qopts").onclick = e => {
+    const b = e.target.closest(".opt"); if (!b || r.answered) return;
+    r.answered = true;
+    const i = +b.dataset.i, good = i === q.a;
+    if (good) r.good++; else r.wrong.push(q);
+    document.querySelectorAll("#qopts .opt").forEach(x => { x.disabled = true; if (+x.dataset.i === q.a) x.classList.add("good"); });
+    if (!good) b.classList.add("wrong");
+    $("#qfb").innerHTML = `<div class="fb ${good ? "good" : "wrong"}"><b>${good ? "Exact." : "Non."}</b> ${esc(q.e)}</div>`;
+    $("#qnext").disabled = false; $("#qnext").focus();
+  };
+  $("#qnext").onclick = () => { r.i++; r.answered = false; quiz(); };
+  $("#quit").onclick = () => { qz.run = null; quiz(); };
+}
+
+/* ---------- Glossaire ---------- */
+function glossary() {
+  app.innerHTML = `<section class="band"><div class="wrap"><h1>Glossaire Sage et comptable</h1>
+    <p>${D.glossaire.length} termes que vous rencontrerez dans Sage 100 et en cabinet.</p>
+    <div class="search"><label for="gq" class="mute">Rechercher un terme</label><input id="gq" type="search" placeholder="lettrage, FNP, CMUP…"></div>
+    <dl class="gl" id="gl"></dl></div></section>`;
+  const draw = f => {
+    const n = f.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const list = D.glossaire.filter(([t, d]) => (t + " " + d).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(n));
+    $("#gl").innerHTML = list.length ? list.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join("") : `<p class="mute">Aucun terme ne correspond.</p>`;
+  };
+  draw("");
+  $("#gq").oninput = e => draw(e.target.value);
+}
+
+/* ---------- Progression ---------- */
+function progress() {
+  const s = score(), lv = level(s);
+  const nl = LESSONS.filter(l => st.done[l.id]).length, ne = D.exercices.filter(e => st.ex[e.id]).length;
+  app.innerHTML = `<section class="band"><div class="wrap"><h1>Votre progression</h1>
+    <div class="stats">
+      <div class="stat y"><span>Niveau</span><b>${lv[0]}</b><span>${s} % du parcours</span></div>
+      <div class="stat"><span>Leçons terminées</span><b>${nl} / ${LESSONS.length}</b></div>
+      <div class="stat"><span>Exercices de saisie réussis</span><b>${ne} / ${D.exercices.length}</b></div>
+      <div class="stat"><span>Meilleur examen blanc</span><b>${st.best.exam != null ? st.best.exam + " %" : "—"}</b></div>
+    </div>
+    <h2>Les quatre niveaux</h2>
+    <div class="ladder">${LEVELS.map(x => `<div class="${x === lv ? "on" : ""}">${x[0]}<small>dès ${x[1]} % · ${x[2]}</small></div>`).join("")}</div>
+    <p class="mute">Score = leçons (60 %) + exercices de saisie (25 %) + meilleur examen blanc (15 %).</p>
+    <h2 style="margin-top:28px">Par module</h2>
+    <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i style="width:${modPct(m)}%"></i></div><span>${modPct(m)} %${st.best[m.id] != null ? "" : ""}</span></div>`).join("")}</div>
+    <h2 style="margin-top:28px">Quiz par module</h2>
+    <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i style="width:${st.best[m.id] || 0}%"></i></div><span>${st.best[m.id] != null ? st.best[m.id] + " %" : "—"}</span></div>`).join("")}</div>
+    <div class="row" style="margin-top:28px"><a class="btn pri" href="#lecon-${nextLesson().id}">Continuer le parcours</a><button id="reset">Réinitialiser ma progression</button></div>
+    <p class="mute" style="margin-top:8px">La progression est enregistrée dans ce navigateur uniquement.</p>
+  </div></section>`;
+  const rb = $("#reset");
+  rb.onclick = () => {
+    if (!rb.dataset.c) { rb.dataset.c = 1; rb.textContent = "Confirmer : tout effacer"; rb.classList.add("yel"); return; }
+    st = { done: {}, ex: {}, best: {}, last: null }; save(); progress();
+  };
+}
+
+/* ---------- Démarrage ---------- */
+function start(data) {
+  load();
+  if (data && data.done) st = Object.assign({ done: {}, ex: {}, best: {}, last: null }, data);
+  window.claude?.hot?.snapshot?.(() => st);
+  renderLevel();
+  window.addEventListener("hashchange", route);
+  route();
+}
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+}

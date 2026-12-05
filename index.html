@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Académie Sage 100</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#parcours" aria-label="Accueil">
+    <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="4" fill="var(--ink)"/><path d="M10 13h20M10 20h20M10 27h12" stroke="var(--bg)" stroke-width="3"/><rect x="25" y="24" width="7" height="7" fill="var(--accent)"/></svg>
+    <span>Académie Sage 100</span>
+  </a>
+  <nav class="tabs scroll" id="tabs">
+    <a href="#parcours" data-v="parcours">Parcours</a>
+    <a href="#saisie" data-v="saisie">Simulateur de saisie</a>
+    <a href="#quiz" data-v="quiz">Quiz &amp; examen</a>
+    <a href="#glossaire" data-v="glossaire">Glossaire</a>
+    <a href="#progression" data-v="progression">Progression</a>
+  </nav>
+  <div class="lvl" id="lvl" title="Votre niveau"></div>
+</header>
+<main id="app"><p class="band">Chargement du parcours…</p></main>
+<footer class="foot band">
+  <p>Application d'entraînement indépendante, non affiliée à Sage. Les chemins de menus correspondent à Sage 100 (versions 100c à 2024) et peuvent varier selon votre version et vos modules. Plan comptable : PCG français ; les principes s'appliquent aussi au SYSCOHADA.</p>
+</footer>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
