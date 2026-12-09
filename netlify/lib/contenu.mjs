@@ -2,7 +2,7 @@
    Chaque leçon : id, t (titre), lead, path (chemin de menu), html (corps), tip (astuce d'expert),
    keep (à retenir), chk (question de contrôle {q, o, a, e}), ex (id d'exercice du simulateur, facultatif).
    Montants en FCFA ; TVA à 18 % (taux courant de l'UEMOA, à adapter à votre pays). */
-window.SAGE = {};
+const SAGE = {};
 
 SAGE.modules = [
 {
@@ -958,3 +958,4 @@ SAGE.glossaire = [
   ["TFT","Tableau des flux de trésorerie, l'un des quatre états financiers du système normal."],
   ["Transformer","Fonction qui fait passer un document commercial à l'étape suivante."]
 ];
+export default SAGE;

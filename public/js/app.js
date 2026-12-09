@@ -1,5 +1,5 @@
 {
-const D = window.SAGE;
+let D = window.SAGE;
 const KEY = "academie-sage100-v1";
 const $ = (s, r = document) => r.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,13 +12,72 @@ const SHORT = ["Prise en main", "Structure", "Saisie", "Traitements", "États", 
 
 /* ---------- Données dérivées ---------- */
 const LESSONS = [];
-D.modules.forEach((m, mi) => m.lecons.forEach(l => LESSONS.push(Object.assign(l, { mod: m, mi }))));
+function rebuild() { LESSONS.length = 0; D.modules.forEach((m, mi) => m.lecons.forEach(l => LESSONS.push(Object.assign(l, { mod: m, mi })))); }
+rebuild();
 const byId = id => LESSONS.find(l => l.id === id);
 const exById = id => D.exercices.find(e => e.id === id);
 
+/* ---------- Accès (vérifié côté serveur) ---------- */
+const acc = { actif: false, info: null };
+async function api(path, method = "GET", body) {
+  const opt = { method, credentials: "same-origin", headers: { accept: "application/json" } };
+  if (body !== undefined) { opt.headers["content-type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, data: data || {} };
+}
+async function loadAccess() {
+  try {
+    const s = await api("/api/session");
+    if (!s.ok || !s.data.actif) { acc.actif = false; acc.info = null; return; }
+    const c = await api("/api/contenu");
+    if (!c.ok || !c.data.modules) { acc.actif = false; return; }
+    acc.actif = true; acc.info = s.data;
+    D = c.data; rebuild();
+    const p = await api("/api/progress");
+    if (p.ok) {
+      const r = p.data;
+      for (const k of ["done", "ex"]) st[k] = Object.assign({}, r[k] || {}, st[k]);
+      for (const [k, v] of Object.entries(r.best || {})) st.best[k] = Math.max(st.best[k] || 0, v);
+      st.last = st.last || r.last || null;
+      syncNow();
+    }
+  } catch (e) { acc.actif = false; }
+}
+let syncT = null;
+function syncNow() { if (acc.actif) api("/api/progress", "PUT", st).catch(() => {}); }
+function syncSoon() { if (!acc.actif) return; clearTimeout(syncT); syncT = setTimeout(syncNow, 1500); }
+const LOCKED = x => !!(x && x.lock);
+function unlockForm() {
+  return `<form class="unlock" id="unlockf" autocomplete="off">
+    <label for="code">Code d'accès</label>
+    <div class="row"><input id="code" name="code" spellcheck="false" autocapitalize="characters" placeholder="SAGE-XXXX-XXXX-XXXX-XXXX" maxlength="40" required><button class="pri" type="submit">Débloquer</button></div>
+    <p id="unlockmsg" role="status" class="mute"></p>
+  </form>`;
+}
+function bindUnlock() {
+  const f = $("#unlockf"); if (!f) return;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = f.querySelector("button"), msg = $("#unlockmsg");
+    btn.disabled = true; msg.textContent = "Vérification…";
+    let r;
+    try { r = await api("/api/unlock", "POST", { code: $("#code").value }); }
+    catch (err) { r = { ok: false, status: 0, data: {} }; }
+    btn.disabled = false;
+    if (!r.ok) {
+      msg.textContent = r.status === 429 ? "Trop d'essais. Patientez une minute avant de réessayer." : r.status === 0 ? "Serveur injoignable. Vérifiez votre connexion." : (r.data.erreur || "Code refusé.");
+      return;
+    }
+    msg.textContent = "Accès débloqué.";
+    await loadAccess(); renderLevel(); route();
+  };
+}
+
 /* ---------- État persistant ---------- */
 let st = { done: {}, ex: {}, best: {}, last: null };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} renderLevel(); };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} renderLevel(); syncSoon(); };
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) st = Object.assign(st, s); } catch (e) {} };
 
 const modPct = m => Math.round(100 * m.lecons.filter(l => st.done[l.id]).length / m.lecons.length);
@@ -43,6 +102,7 @@ function route() {
   else if (h === "quiz") quiz();
   else if (h === "glossaire") glossary();
   else if (h === "progression") progress();
+  else if (h === "acces") access();
   else { v = "parcours"; home(); }
   view = v;
   document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.v === v));
@@ -71,7 +131,7 @@ function home() {
       <h3>${esc(m.t)}</h3>
       <p class="mute" style="margin:0">${esc(m.d)}</p>
       <div class="meter" aria-label="${modPct(m)} % terminé"><i style="width:${modPct(m)}%"></i></div>
-      <ul>${m.lecons.map(l => `<li><span class="dot${st.done[l.id] ? " f" : ""}"></span><a href="#lecon-${l.id}">${esc(l.t)}</a></li>`).join("")}</ul>
+      <ul>${m.lecons.map(l => `<li><span class="dot${st.done[l.id] ? " f" : ""}"></span><a href="#lecon-${l.id}">${esc(l.t)}</a>${LOCKED(l) ? ' <span class="lk" title="Réservé aux abonnés">abonnés</span>' : ""}</li>`).join("")}</ul>
     </article>`).join("")}
   </div>
 </div></section>`;
@@ -117,6 +177,7 @@ function lesson(id) {
   const l = byId(id), m = l.mod, idx = LESSONS.indexOf(l);
   const prev = LESSONS[idx - 1], next = LESSONS[idx + 1];
   st.last = id; save();
+  if (LOCKED(l)) return lockedLesson(l, prev, next);
   const ex = l.ex && exById(l.ex);
   app.innerHTML = `
 <section class="band"><div class="wrap lesson">
@@ -159,10 +220,29 @@ function lesson(id) {
   $("#donebtn").onclick = () => { st.done[id] = true; save(); location.hash = next ? "lecon-" + next.id : "progression"; };
 }
 
+function lockedLesson(l, prev, next) {
+  app.innerHTML = `
+<section class="band"><div class="wrap">
+  <a href="#parcours" class="mute">← Tous les modules</a>
+  <div class="lockbox">
+    <span class="mute">Module ${l.mi + 1} · ${esc(l.mod.t)}</span>
+    <h1 style="margin-top:6px">${esc(l.t)}</h1>
+    <p>Cette leçon est réservée aux abonnés. Le module 1 et trois exercices du simulateur sont gratuits ; un code d'accès débloque les ${LESSONS.length} leçons, les ${D.exercices.length} exercices et l'examen blanc complet.</p>
+    ${unlockForm()}
+    <p class="mute">Pas encore de code ? Le paiement en ligne arrive bientôt ; en attendant, demandez un code à l'administrateur.</p>
+  </div>
+  <div class="nav2">
+    ${prev ? `<a class="btn" href="#lecon-${prev.id}">← ${esc(prev.t)}</a>` : "<span></span>"}
+    ${next ? `<a class="btn" href="#lecon-${next.id}">${esc(next.t)} →</a>` : ""}
+  </div>
+</div></section>`;
+  bindUnlock();
+}
+
 /* ---------- Simulateur ---------- */
-const simState = { id: D.exercices[0].id, rows: [], shown: false };
+const simState = { id: (D.exercices.find(e => !e.lock) || D.exercices[0]).id, rows: [], shown: false };
 function blankRow(ex) { return { j: ex.date.slice(0, 2), c: "", t: "", l: ex.t, d: "", cr: "" }; }
-function simReset() { const ex = exById(simState.id); simState.rows = ex.l.map(() => blankRow(ex)); simState.shown = false; simState.res = null; }
+function simReset() { const ex = exById(simState.id); simState.rows = LOCKED(ex) ? [] : ex.l.map(() => blankRow(ex)); simState.shown = false; simState.res = null; }
 const strip0 = v => v.replace(/0+$/, "");
 function acctLabel(v) {
   if (!v) return "";
@@ -172,6 +252,7 @@ function acctLabel(v) {
   return best ? best + " (approx.)" : "Compte hors plan simplifié";
 }
 function sim() {
+  if (!exById(simState.id)) simState.id = D.exercices[0].id;
   if (!simState.rows.length) simReset();
   const ex = exById(simState.id);
   app.innerHTML = `
@@ -181,7 +262,8 @@ function sim() {
     <p>Saisissez l'écriture comme dans <b>Traitement › Saisie des journaux</b>. Les comptes se complètent à 6 chiffres à la sortie du champ, comme dans Sage. Pensez au compte tiers sur les lignes 401, 481 et 411.</p></div>
     <p class="mute">${D.exercices.filter(e => st.ex[e.id]).length} exercice(s) réussi(s) sur ${D.exercices.length}</p>
   </div>
-  <div class="exlist" role="list">${D.exercices.map(e => `<button role="listitem" data-id="${e.id}" class="${e.id === ex.id ? "on " : ""}${st.ex[e.id] ? "done" : ""}">${esc(e.t)} </button>`).join("")}</div>
+  <div class="exlist" role="list">${D.exercices.map(e => `<button role="listitem" data-id="${e.id}" class="${e.id === ex.id ? "on " : ""}${st.ex[e.id] ? "done" : ""}">${esc(e.t)}${LOCKED(e) ? " · abonnés" : ""} </button>`).join("")}</div>
+  ${LOCKED(ex) ? `<div class="lockbox"><h2>${esc(ex.t)}</h2><p>Cet exercice est réservé aux abonnés. Trois exercices sont gratuits ; un code d'accès débloque les ${D.exercices.length}.</p>${unlockForm()}</div>` : `
   <div class="brief">
     <div class="meta"><span>Journal ${ex.j}</span><span>Date ${ex.date}</span><span>Niveau ${ex.niv}</span></div>
     <p>${esc(ex.e)}</p>
@@ -204,10 +286,11 @@ function sim() {
   </div>
   <div id="simres"></div>
   <datalist id="dlc">${Object.entries(D.comptes).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</datalist>
-  <datalist id="dlt">${Object.entries(D.tiers).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</datalist>
+  <datalist id="dlt">${Object.entries(D.tiers).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</datalist>`}
 </div></section>`;
-  renderRows(); renderTotals(); if (simState.res) showRes(simState.res);
   $(".exlist").onclick = e => { const b = e.target.closest("button"); if (!b) return; simState.id = b.dataset.id; simReset(); sim(); };
+  if (LOCKED(ex)) { bindUnlock(); return; }
+  renderTotals(); if (simState.res) showRes(simState.res);
   $("#addrow").onclick = () => { simState.rows.push(blankRow(ex)); renderRows(); focusRow(simState.rows.length - 1); };
   $("#clear").onclick = () => { simReset(); sim(); };
   $("#validate").onclick = validate;
@@ -294,7 +377,7 @@ function validate() {
   const success = ok === ex.l.length && used.size === lines.length && bal;
   if (success) {
     if (!simState.shown) { st.ex[ex.id] = true; save(); document.querySelector(`.exlist button[data-id="${ex.id}"]`).classList.add("done"); }
-    const nx = D.exercices.find(e => !st.ex[e.id]);
+    const nx = D.exercices.find(e => !st.ex[e.id] && !LOCKED(e));
     showRes({ k: "ok", h: `<b>Écriture correcte${simState.shown ? " (après consultation de la solution, non comptée)" : ""}.</b> ${esc(ex.x)}${warn.length ? `<p>${warn.join("<br>")}</p>` : ""}${nx ? `<p><button class="pri" id="nextex">Exercice suivant : ${esc(nx.t)}</button></p>` : "<p>Tous les exercices sont réussis.</p>"}` });
     if (nx) $("#nextex").onclick = () => { simState.id = nx.id; simReset(); sim(); };
   } else {
@@ -305,7 +388,7 @@ function validate() {
 /* ---------- Quiz ---------- */
 const qz = { run: null };
 function pool(mid) {
-  const fromLessons = LESSONS.filter(l => !mid || l.mod.id === mid).map(l => ({ q: l.chk.q, o: l.chk.o, a: l.chk.a, e: l.chk.e, m: l.mod.id }));
+  const fromLessons = LESSONS.filter(l => l.chk && (!mid || l.mod.id === mid)).map(l => ({ q: l.chk.q, o: l.chk.o, a: l.chk.a, e: l.chk.e, m: l.mod.id }));
   return fromLessons.concat(D.quiz.filter(x => !mid || x.m === mid));
 }
 function startQuiz(key) {
@@ -321,8 +404,8 @@ function quiz() {
       <h1>Quiz et examen blanc</h1>
       <p style="max-width:62ch">Huit questions par module, ou vingt questions tirées de tout le programme pour l'examen blanc. Visez 80 % pour considérer un module maîtrisé.</p>
       <div class="picks">
-        <button class="pick big" data-k="exam"><b>Examen blanc</b><span>20 questions, tout le programme${st.best.exam != null ? ` · meilleur score ${st.best.exam} %` : ""}</span></button>
-        ${D.modules.map((m, i) => `<button class="pick" data-k="${m.id}"><b>${i + 1}. ${esc(m.t)}</b><span>${pool(m.id).length} questions${st.best[m.id] != null ? ` · meilleur score ${st.best[m.id]} %` : ""}</span></button>`).join("")}
+        <button class="pick big" data-k="exam"><b>Examen blanc</b><span>${acc.actif ? "20 questions, tout le programme" : "Version gratuite : questions du module 1"}${st.best.exam != null ? ` · meilleur score ${st.best.exam} %` : ""}</span></button>
+        ${D.modules.map((m, i) => pool(m.id).length ? `<button class="pick" data-k="${m.id}"><b>${i + 1}. ${esc(m.t)}</b><span>${pool(m.id).length} questions${st.best[m.id] != null ? ` · meilleur score ${st.best[m.id]} %` : ""}</span></button>` : `<a class="pick" href="#acces"><b>${i + 1}. ${esc(m.t)}</b><span>Réservé aux abonnés</span></a>`).join("")}
       </div></div></section>`;
     $(".picks").onclick = e => { const b = e.target.closest(".pick"); if (b) startQuiz(b.dataset.k); };
     return;
@@ -398,7 +481,7 @@ function progress() {
     <h2 style="margin-top:28px">Quiz par module</h2>
     <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i style="width:${st.best[m.id] || 0}%"></i></div><span>${st.best[m.id] != null ? st.best[m.id] + " %" : "—"}</span></div>`).join("")}</div>
     <div class="row" style="margin-top:28px"><a class="btn pri" href="#lecon-${nextLesson().id}">Continuer le parcours</a><button id="reset">Réinitialiser ma progression</button></div>
-    <p class="mute" style="margin-top:8px">La progression est enregistrée dans ce navigateur uniquement.</p>
+    <p class="mute" style="margin-top:8px">${acc.actif ? "La progression est enregistrée sur votre compte et suit votre code d'accès d'un appareil à l'autre." : "Sans code d'accès, la progression est enregistrée dans ce navigateur uniquement."}</p>
   </div></section>`;
   const rb = $("#reset");
   rb.onclick = () => {
@@ -407,14 +490,43 @@ function progress() {
   };
 }
 
+/* ---------- Mon accès ---------- */
+function access() {
+  const i = acc.info;
+  const dt = v => new Date(v).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+  app.innerHTML = `<section class="band"><div class="wrap"><h1>Mon accès</h1>
+    ${acc.actif && i ? `
+      <div class="stats">
+        <div class="stat y"><span>Statut</span><b>Actif</b><span>jusqu'au ${esc(dt(i.expireLe))}</span></div>
+        <div class="stat"><span>Formule</span><b>${esc(i.plan)}</b></div>
+        <div class="stat"><span>Appareils connectés</span><b>${esc(i.appareils)} / ${esc(i.maxAppareils)}</b></div>
+      </div>
+      <p style="max-width:62ch">Tout le contenu est débloqué et votre progression est enregistrée sur le serveur. La déconnexion libère la place de cet appareil.</p>
+      <div class="row"><a class="btn pri" href="#lecon-${nextLesson().id}">Continuer le parcours</a><button id="logout">Déconnecter cet appareil</button></div>
+      <p id="logoutmsg" role="status" class="mute"></p>` : `
+      <p style="max-width:62ch">La version gratuite comprend le module 1, trois exercices du simulateur, le glossaire et un quiz. Un code d'accès débloque les dix modules, les douze exercices, l'examen blanc et l'enregistrement de votre progression sur le serveur.</p>
+      <div class="lockbox">${unlockForm()}</div>
+      <p class="mute">Le paiement en ligne arrive bientôt ; en attendant, demandez un code à l'administrateur. Un code fonctionne sur un nombre limité d'appareils.</p>`}
+  </div></section>`;
+  bindUnlock();
+  const lo = $("#logout");
+  if (lo) lo.onclick = async () => {
+    lo.disabled = true;
+    try { await api("/api/logout", "POST", {}); } catch (e) {}
+    acc.actif = false; acc.info = null; D = window.SAGE; rebuild(); simState.rows = []; renderLevel(); access();
+    $("#unlockmsg").textContent = "Cet appareil est déconnecté.";
+  };
+}
+
 /* ---------- Démarrage ---------- */
-function start(data) {
+async function start(data) {
   load();
   if (data && data.done) st = Object.assign({ done: {}, ex: {}, best: {}, last: null }, data);
   window.claude?.hot?.snapshot?.(() => st);
   renderLevel();
   window.addEventListener("hashchange", route);
   route();
+  if (location.protocol.startsWith("http")) { await loadAccess(); renderLevel(); route(); }
 }
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }

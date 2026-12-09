@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Administration des accès</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top"><span class="brand">Académie Sage 100 · administration</span></header>
+<main class="band"><div class="wrap">
+  <h1>Codes d'accès</h1>
+  <p class="mute" style="max-width:66ch">Le jeton d'administration reste dans la mémoire de cet onglet : il n'est ni enregistré ni envoyé ailleurs qu'à <code>/api/admin</code>. Fermez l'onglet pour l'oublier.</p>
+  <form id="login" class="lockbox" autocomplete="off">
+    <label for="tok">Jeton d'administration (ADMIN_TOKEN)</label>
+    <div class="row"><input id="tok" type="password" required minlength="32"><button class="pri" type="submit">Ouvrir</button></div>
+    <p id="loginmsg" role="status" class="mute"></p>
+  </form>
+  <div id="panel" hidden>
+    <h2>Créer un accès</h2>
+    <form id="create" class="row" style="align-items:end;margin:12px 0 8px">
+      <div style="flex:2 1 220px"><label for="nom">Nom de l'apprenant</label><input id="nom" maxlength="80" required></div>
+      <div style="flex:1 1 120px"><label for="jours">Durée (jours)</label><input id="jours" type="number" min="1" max="1100" value="365" required></div>
+      <div style="flex:1 1 120px"><label for="max">Appareils max</label><input id="max" type="number" min="1" max="5" value="2" required></div>
+      <div style="flex:1 1 140px"><label for="plan">Formule</label><input id="plan" maxlength="40" value="standard"></div>
+      <button class="pri" type="submit">Créer le code</button>
+    </form>
+    <div id="newcode" role="status"></div>
+    <h2 style="margin-top:28px">Accès existants</h2>
+    <div class="row" style="margin:10px 0"><button id="refresh">Actualiser</button><span id="listmsg" class="mute" role="status"></span></div>
+    <div class="tbl"><table class="stack">
+      <thead><tr><th>Nom</th><th>Formule</th><th>Statut</th><th>Expire le</th><th class="n">Appareils</th><th>Dernier accès</th><th>Actions</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table></div>
+  </div>
+</div></main>
+<script src="js/admin.js"></script>
+</body>
+</html>

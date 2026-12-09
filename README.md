@@ -1,25 +1,67 @@
 # Académie Sage 100
 
-Application web pour apprendre Sage 100 (Comptabilité, Gestion commerciale, Paie, Immobilisations, Moyens de paiement) du niveau débutant au niveau expert.
+Application web pour apprendre Sage 100 du niveau débutant au niveau expert, selon le référentiel SYSCOHADA révisé (montants en FCFA, TVA à 18 % par défaut).
+
+Site : https://academie-sage-100.netlify.app
 
 ## Contenu
 
-- **Parcours** : 10 modules, 36 leçons. Chaque leçon donne le chemin de menu dans Sage, des écritures types, une astuce d'expert, un résumé et une question de contrôle.
-- **Simulateur de saisie** : 12 exercices dans une grille qui reprend la saisie des journaux de Sage (complétion des comptes à 6 chiffres, comptes tiers, contrôle d'équilibre, correction ligne à ligne).
-- **Quiz et examen blanc** : un quiz par module et un examen blanc de 20 questions tirées de tout le programme.
-- **Glossaire** : environ 40 termes Sage et comptables, avec recherche.
-- **Progression** : niveau (Débutant, Utilisateur, Confirmé, Expert), enregistré dans le navigateur.
+- **Parcours** : 10 modules, 36 leçons (chemin de menu, écritures types, astuce d'expert, question de contrôle).
+- **Simulateur de saisie** : 12 exercices dans une grille de saisie des journaux.
+- **Quiz et examen blanc**, **glossaire**, **progression** sur quatre niveaux.
 
-## Lancer
+Gratuit : le module 1, trois exercices, le glossaire et le quiz du module 1. Le reste exige un code d'accès.
 
-Aucune installation. Ouvrez `index.html` dans un navigateur, ou servez le dossier :
+## Sécurité
 
-```bash
-python3 -m http.server 8000
+| Menace | Protection |
+| --- | --- |
+| Lire le contenu payant sans payer | Seul `public/` est publié. Le contenu complet (`netlify/lib/contenu.mjs`) est intégré aux fonctions et servi par `/api/contenu` après vérification de la session. |
+| Deviner un code | Codes de 80 bits (`SAGE-XXXX-XXXX-XXXX-XXXX`), 5 essais par minute et par IP (limitation Netlify), réponse identique et ralentie en cas d'échec. |
+| Vol de la base des codes | Les codes ne sont jamais stockés : la clé est `HMAC-SHA256(CODE_PEPPER, code)`. |
+| Vol ou falsification de session | Jeton signé `HMAC-SHA256(SESSION_SECRET)` dans un cookie `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, 30 jours au plus. |
+| Partage d'un code | Nombre d'appareils limité par code (2 par défaut) ; l'administrateur peut tout déconnecter. |
+| Code révoqué encore utilisé | Chaque requête revérifie statut, échéance, version du jeton et appareil : la révocation est immédiate. |
+| CSRF | `SameSite=Strict`, en-tête `Origin` exigé et JSON obligatoire sur toute écriture. |
+| XSS, clickjacking | CSP stricte sans script en ligne, `frame-ancestors 'none'`, toutes les données dynamiques échappées. |
+| Données de progression piégées | Schéma validé et borné côté serveur, taille limitée. |
+| Accès administrateur | `ADMIN_TOKEN` (32 caractères minimum) comparé à temps constant, 10 requêtes par minute. |
+| Secrets absents | Les fonctions refusent tout (échec fermé). |
+
+### Variables d'environnement Netlify
+
+| Variable | Rôle |
+| --- | --- |
+| `SESSION_SECRET` | Signature des sessions (32 caractères minimum). La changer déconnecte tout le monde. |
+| `CODE_PEPPER` | Empreinte des codes d'accès (32 caractères minimum). Ne jamais la changer : tous les codes existants deviendraient invalides. |
+| `ADMIN_TOKEN` | Accès à `/admin.html` pour créer, prolonger et révoquer les codes (32 caractères minimum). |
+
+Après tout changement de variable, redéployer le site.
+
+## Structure
+
+```
+public/                 site statique publié (index.html, admin.html, css, js)
+netlify/functions/      API : unlock, session, logout, contenu, progress, admin
+netlify/lib/            sécurité commune, contenu complet, offre gratuite
+scripts/build-public.mjs  génère public/js/data.js (contenu gratuit) au déploiement
+test/                   tests de sécurité des fonctions
 ```
 
-## Modifier le contenu
+Le contenu se modifie dans `netlify/lib/contenu.mjs` ; le fichier public est régénéré au déploiement (`npm run build`). Ce qui est gratuit se règle dans `netlify/lib/offre.mjs`.
 
-Tout le contenu pédagogique est dans `js/data.js` : modules et leçons, plan de comptes SYSCOHADA simplifié, exercices du simulateur, questions de quiz et glossaire. La logique est dans `js/app.js`, le style dans `css/style.css`.
+## Commandes
 
-Application indépendante, non affiliée à Sage. Les chemins de menus correspondent à Sage 100 (100c à 2024) et peuvent varier selon la version. Référentiel : SYSCOHADA révisé (OHADA), montants en FCFA, TVA à 18 % par défaut.
+```bash
+npm install
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run build
+```
+
+Application indépendante, non affiliée à Sage. Les chemins de menus correspondent à Sage 100 (100c à 2024) et peuvent varier selon la version.

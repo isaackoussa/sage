@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+process.env.SESSION_SECRET = "s".repeat(40);
+process.env.CODE_PEPPER = "p".repeat(40);
+process.env.ADMIN_TOKEN = "a".repeat(40);
+const fn = async n => (await import(`../netlify/functions/${n}.mjs`)).default;
+const [unlock, session, contenu, progress, logout, admin] = await Promise.all(["unlock", "session", "contenu", "progress", "logout", "admin"].map(fn));
+const O = "https://academie-sage-100.netlify.app";
+const req = (path, { method = "GET", body, cookie, origin = O, auth, ct = "application/json" } = {}) => new Request(O + path, {
+  method, body: body === undefined ? undefined : JSON.stringify(body),
+  headers: { ...(body !== undefined ? { "content-type": ct } : {}), ...(origin ? { origin } : {}), ...(cookie ? { cookie } : {}), ...(auth ? { authorization: auth } : {}) }
+});
+const cookieOf = r => (r.headers.get("set-cookie") || "").split(";")[0];
+let n = 0; const ok = (name, cond) => { assert.ok(cond, name); n++; console.log("✓", name); };
+
+// Administration
+ok("admin sans jeton refusé", (await admin(req("/api/admin", { method: "POST", body: { action: "lister" } }))).status === 401);
+ok("admin mauvais jeton refusé", (await admin(req("/api/admin", { method: "POST", body: { action: "lister" }, auth: "Bearer " + "b".repeat(40) }))).status === 401);
+const A = "Bearer " + "a".repeat(40);
+const cr = await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Awa <script>", jours: 30, maxAppareils: 1 }, auth: A }));
+const { code, acces } = await cr.json();
+ok("création de code", cr.status === 201 && /^SAGE(-[A-HJ-NP-Z2-9]{4}){4}$/.test(code));
+ok("nom nettoyé", acces.nom === "Awa script");
+ok("code jamais stocké en clair", ![...globalThis.__BLOBS__.values()].some(v => v.includes(code.slice(5))) && ![...globalThis.__BLOBS__.keys()].some(k => k.includes(code.slice(5))));
+
+// Contenu protégé
+ok("contenu sans session refusé", (await contenu(req("/api/contenu"))).status === 401);
+ok("cookie forgé refusé", (await contenu(req("/api/contenu", { cookie: "__Host-sage_sid=eyJrIjoiYWJvLzAwIn0.AAAA" }))).status === 401);
+
+// Déblocage
+ok("mauvais code refusé", (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-AAAA-AAAA-AAAA-AAAA" } }))).status === 401);
+ok("autre origine refusée (CSRF)", (await unlock(req("/api/unlock", { method: "POST", body: { code }, origin: "https://pirate.example" }))).status === 403);
+ok("sans origine refusé", (await unlock(req("/api/unlock", { method: "POST", body: { code }, origin: null }))).status === 403);
+ok("formulaire non JSON refusé", (await unlock(req("/api/unlock", { method: "POST", body: { code }, ct: "text/plain" }))).status === 401);
+const u = await unlock(req("/api/unlock", { method: "POST", body: { code: code.toLowerCase().replace(/-/g, " ") } }));
+const sc = u.headers.get("set-cookie");
+ok("bon code accepté (casse et séparateurs tolérés)", u.status === 200);
+ok("cookie __Host-, HttpOnly, Secure, SameSite=Strict", /^__Host-sage_sid=/.test(sc) && /HttpOnly/.test(sc) && /Secure/.test(sc) && /SameSite=Strict/.test(sc) && /Path=\//.test(sc));
+const ck = cookieOf(u);
+ok("limite d'appareils respectée", (await unlock(req("/api/unlock", { method: "POST", body: { code } }))).status === 409);
+
+const c = await contenu(req("/api/contenu", { cookie: ck }));
+const full = await c.json();
+ok("contenu complet servi avec session", c.status === 200 && full.modules[5].lecons[0].html.length > 100 && c.headers.get("cache-control").includes("no-store"));
+const s = await (await session(req("/api/session", { cookie: ck }))).json();
+ok("session active", s.actif === true && s.appareils === 1);
+
+// Jeton altéré
+const [p, sig] = ck.split("=")[1].split(".");
+const payload = JSON.parse(Buffer.from(p, "base64url").toString()); payload.exp += 9e9;
+const forged = "__Host-sage_sid=" + Buffer.from(JSON.stringify(payload)).toString("base64url") + "." + sig;
+ok("jeton modifié refusé", (await contenu(req("/api/contenu", { cookie: forged }))).status === 401);
+
+// Progression
+ok("progression invalide refusée", (await progress(req("/api/progress", { method: "PUT", body: { done: ["x"] }, cookie: ck }))).status === 400);
+ok("progression autre origine refusée", (await progress(req("/api/progress", { method: "PUT", body: { done: {} }, cookie: ck, origin: "https://pirate.example" }))).status === 403);
+ok("progression enregistrée", (await progress(req("/api/progress", { method: "PUT", body: { done: { gamme: true, "<img>": true }, best: { exam: 140, m1: 80 } }, cookie: ck }))).status === 200);
+const pr = await (await progress(req("/api/progress", { cookie: ck }))).json();
+ok("progression filtrée (clés et valeurs bornées)", pr.done.gamme === true && !("<img>" in pr.done) && !("exam" in pr.best) && pr.best.m1 === 80);
+
+// Révocation immédiate
+const id = acces.id;
+ok("révocation", (await admin(req("/api/admin", { method: "POST", body: { action: "revoquer", id }, auth: A }))).status === 200);
+ok("session révoquée refusée aussitôt", (await contenu(req("/api/contenu", { cookie: ck }))).status === 401);
+ok("code révoqué refusé", (await unlock(req("/api/unlock", { method: "POST", body: { code } }))).status === 401);
+
+// Réactivation, puis déconnexion
+await admin(req("/api/admin", { method: "POST", body: { action: "prolonger", id, jours: 10 }, auth: A }));
+ok("code révoqué reste révoqué après prolongation", (await unlock(req("/api/unlock", { method: "POST", body: { code } }))).status === 401);
+const cr2 = await (await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Koffi", jours: 5, maxAppareils: 1 }, auth: A }))).json();
+const ck2 = cookieOf(await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } })));
+await logout(req("/api/logout", { method: "POST", body: {}, cookie: ck2 }));
+ok("après déconnexion, le jeton ne vaut plus rien", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 401);
+ok("après déconnexion, la place est libérée", (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 200);
+
+// Échec fermé sans secrets
+process.env.SESSION_SECRET = "court";
+ok("sans secret valide, service fermé", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 503 && (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 503);
+console.log(`\n${n} vérifications réussies.`);

@@ -1,0 +1,131 @@
+/* Sécurité commune aux fonctions de l'Académie Sage 100.
+   - Les codes d'accès ne sont jamais stockés en clair : la clé du blob est HMAC-SHA256(CODE_PEPPER, code).
+   - La session est un jeton signé HMAC-SHA256(SESSION_SECRET) dans un cookie __Host-, HttpOnly, Secure, SameSite=Strict.
+   - Chaque requête revérifie l'abonnement (statut, échéance, version de jeton, appareil) : une révocation est immédiate.
+   - Sans secrets configurés (32 caractères minimum), tout est refusé : le service échoue fermé. */
+import { getStore } from "@netlify/blobs";
+import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
+
+export const COOKIE = "__Host-sage_sid";
+const DAY = 864e5;
+export const SESSION_MAX_MS = 30 * DAY;
+export const DEVICE_IDLE_MS = 60 * DAY;
+
+const env = k => (globalThis.Netlify?.env?.get(k) ?? process.env[k] ?? "");
+export function secrets() {
+  const session = env("SESSION_SECRET"), pepper = env("CODE_PEPPER");
+  if (session.length < 32 || pepper.length < 32) return null;
+  return { session, pepper, admin: env("ADMIN_TOKEN") };
+}
+export const store = () => getStore({ name: "academie-abonnes", consistency: "strong" });
+
+const BASE_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'"
+};
+export function json(data, status = 200, extra = {}) {
+  const headers = new Headers(BASE_HEADERS);
+  for (const [k, v] of Object.entries(extra)) headers.append(k, v);
+  return new Response(JSON.stringify(data), { status, headers });
+}
+export const erreur = (msg, status, extra) => json({ erreur: msg }, status, extra);
+
+export const hmac = (key, data) => createHmac("sha256", key).update(data).digest();
+export function safeEqual(a, b) {
+  const A = Buffer.from(String(a)), B = Buffer.from(String(b));
+  return A.length === B.length && timingSafeEqual(A, B);
+}
+/* Comparaison à temps constant sans révéler la longueur du secret. */
+export const secretEqual = (given, expected, key) => timingSafeEqual(hmac(key, String(given)), hmac(key, String(expected)));
+
+/* Codes d'accès : SAGE-XXXX-XXXX-XXXX-XXXX, 16 caractères d'un alphabet de 32 = 80 bits d'entropie. */
+const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export function newCode() {
+  const b = randomBytes(16);
+  let s = "";
+  for (let i = 0; i < 16; i++) s += ALPHA[b[i] & 31];
+  return "SAGE-" + s.match(/.{4}/g).join("-");
+}
+export function normCode(c) {
+  let s = String(c ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (s.length === 20 && s.startsWith("SAGE")) s = s.slice(4);
+  return s;
+}
+export const validCodeShape = s => /^[A-HJ-NP-Z2-9]{16}$/.test(s);
+export const codeKey = (code, pepper) => "abo/" + hmac(pepper, normCode(code)).toString("hex");
+
+/* Jeton de session signé. */
+const b64u = s => Buffer.from(s).toString("base64url");
+export function signToken(payload, secret) {
+  const p = b64u(JSON.stringify(payload));
+  return p + "." + hmac(secret, "v1." + p).toString("base64url");
+}
+export function readToken(tok, secret) {
+  if (typeof tok !== "string" || tok.length > 700) return null;
+  const parts = tok.split(".");
+  if (parts.length !== 2) return null;
+  const expected = hmac(secret, "v1." + parts[0]).toString("base64url");
+  if (!safeEqual(parts[1], expected)) return null;
+  try {
+    const o = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    if (typeof o.exp !== "number" || o.exp < Date.now()) return null;
+    if (typeof o.k !== "string" || !/^abo\/[0-9a-f]{64}$/.test(o.k) || typeof o.d !== "string") return null;
+    return o;
+  } catch { return null; }
+}
+
+export function getCookie(req, name) {
+  const raw = req.headers.get("cookie") || "";
+  for (const part of raw.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+export const setCookie = (value, expMs) =>
+  `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${Math.max(0, Math.floor((expMs - Date.now()) / 1000))}`;
+export const clearCookie = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+
+/* Protection CSRF : en plus de SameSite=Strict, toute écriture exige l'en-tête Origin du site et du JSON. */
+export function sameOrigin(req) {
+  const o = req.headers.get("origin");
+  if (!o) return false;
+  try { return o === new URL(req.url).origin; } catch { return false; }
+}
+export async function readJson(req, maxBytes) {
+  const ct = req.headers.get("content-type") || "";
+  if (!ct.toLowerCase().startsWith("application/json")) return null;
+  const len = Number(req.headers.get("content-length") || 0);
+  if (len > maxBytes) return null;
+  const text = await req.text();
+  if (text.length > maxBytes) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+export const actif = r => !!r && r.statut === "actif" && Date.parse(r.expireLe) > Date.now();
+export function publicInfo(r) {
+  return { actif: actif(r), plan: r.plan, expireLe: r.expireLe, appareils: (r.appareils || []).length, maxAppareils: r.maxAppareils };
+}
+export const pause = ms => new Promise(res => setTimeout(res, ms));
+
+/* Vérifie la session de la requête. Renvoie { t, rec, key } ou { refus: Response }. */
+export async function verifierSession(req) {
+  const sec = secrets();
+  if (!sec) return { refus: erreur("Service indisponible", 503) };
+  const t = readToken(getCookie(req, COOKIE), sec.session);
+  if (!t) return { refus: erreur("Non connecté", 401) };
+  const rec = await store().get(t.k, { type: "json" });
+  const appareil = rec?.appareils?.find(a => a.id === t.d);
+  if (!actif(rec) || rec.v !== t.v || !appareil) {
+    return { refus: erreur("Accès expiré ou révoqué", 401, { "set-cookie": clearCookie }) };
+  }
+  if (Date.now() - Date.parse(appareil.vu) > DAY) {
+    appareil.vu = new Date().toISOString();
+    await store().setJSON(t.k, rec);
+  }
+  return { t, rec, key: t.k, sec };
+}

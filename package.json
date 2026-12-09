@@ -1,0 +1,12 @@
+{
+  "name": "academie-sage-100",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-public.mjs",
+    "test": "node --import ./test/register.mjs test/securite.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  }
+}
