@@ -93,6 +93,9 @@ function renderLevel() { const s = score(); $("#lvl").innerHTML = `Niveau <b>${l
 
 /* ---------- Routage ---------- */
 const app = $("#app");
+/* Largeurs des barres : posées via le CSSOM (data-w) car la CSP interdit les attributs style="" en ligne. */
+const paintW = root => root.querySelectorAll("[data-w]").forEach(e => { e.style.width = Math.max(0, Math.min(100, +e.dataset.w || 0)) + "%"; });
+new MutationObserver(() => paintW(app)).observe(app, { childList: true, subtree: true });
 let view = "";
 function route() {
   const h = (location.hash || "#parcours").slice(1);
@@ -129,8 +132,8 @@ function home() {
     <article class="mod">
       <span class="tag">Module ${i + 1} · ${m.niv}</span>
       <h3>${esc(m.t)}</h3>
-      <p class="mute" style="margin:0">${esc(m.d)}</p>
-      <div class="meter" aria-label="${modPct(m)} % terminé"><i style="width:${modPct(m)}%"></i></div>
+      <p class="u1 mute">${esc(m.d)}</p>
+      <div class="meter" aria-label="${modPct(m)} % terminé"><i data-w="${modPct(m)}"></i></div>
       <ul>${m.lecons.map(l => `<li><span class="dot${st.done[l.id] ? " f" : ""}"></span><a href="#lecon-${l.id}">${esc(l.t)}</a>${LOCKED(l) ? ' <span class="lk" title="Réservé aux abonnés">abonnés</span>' : ""}</li>`).join("")}</ul>
     </article>`).join("")}
   </div>
@@ -161,7 +164,7 @@ function drawRoute() {
         ${i === cur ? `<circle cx="${x}" cy="${y}" r="${r + 7}" fill="var(--accent)"/>` : ""}
         <circle cx="${x}" cy="${y}" r="${r}" fill="var(--bg)" stroke="var(--ink)" stroke-width="2.5"/>
         <rect x="${x - r}" y="${y + r - 2 * r * p}" width="${2 * r}" height="${2 * r * p}" fill="var(--ink)" clip-path="url(#cp${i})"/>
-        <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${p > .55 ? "var(--bg)" : "var(--ink)"}" style="stroke:none">${i + 1}</text>
+        <text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${p > .55 ? "var(--bg)" : "var(--ink)"}" class="u2">${i + 1}</text>
         <text x="${x}" y="${y + r + 24}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${esc((cols === 5 ? SHORT_N : SHORT)[i])}</text>
         <text x="${x}" y="${y + r + 42}" text-anchor="middle" font-size="13" fill="var(--mute)">${Math.round(p * 100)} %</text></a>`;
     });
@@ -183,13 +186,13 @@ function lesson(id) {
 <section class="band"><div class="wrap lesson">
   <aside class="side" id="side">
     <a href="#parcours" class="mute">← Tous les modules</a>
-    <h3 style="margin-top:12px">Module ${l.mi + 1} · ${esc(m.t)}</h3>
-    <button class="toggle" id="sidebtn" style="margin-top:10px" aria-expanded="false">Leçons du module</button>
+    <h3 class="u3">Module ${l.mi + 1} · ${esc(m.t)}</h3>
+    <button class="u4 toggle" id="sidebtn" aria-expanded="false">Leçons du module</button>
     <ol>${m.lecons.map(x => `<li><a href="#lecon-${x.id}" class="${x.id === id ? "on" : ""}"><span class="dot${st.done[x.id] ? " f" : ""}"></span>${esc(x.t)}</a></li>`).join("")}</ol>
   </aside>
   <article class="read">
     <span class="mute">${m.niv} · leçon ${m.lecons.indexOf(l) + 1} sur ${m.lecons.length}</span>
-    <h1 style="margin-top:6px">${esc(l.t)}</h1>
+    <h1 class="u5">${esc(l.t)}</h1>
     <p class="lead">${esc(l.lead)}</p>
     <div class="path" aria-label="Chemin dans Sage">${l.path.map(p => `<span>${esc(p)}</span>`).join("")}</div>
     <div class="content">${l.html}</div>
@@ -197,7 +200,7 @@ function lesson(id) {
     <div class="keep"><b>À retenir</b><ul>${l.keep.map(k => `<li>${esc(k)}</li>`).join("")}</ul></div>
     <div class="check" id="chk">
       <b>Question de contrôle</b>
-      <p style="font-size:18px;font-weight:600">${esc(l.chk.q)}</p>
+      <p class="u6">${esc(l.chk.q)}</p>
       <div class="opts">${l.chk.o.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}</div>
       <div id="chkfb"></div>
     </div>
@@ -226,7 +229,7 @@ function lockedLesson(l, prev, next) {
   <a href="#parcours" class="mute">← Tous les modules</a>
   <div class="lockbox">
     <span class="mute">Module ${l.mi + 1} · ${esc(l.mod.t)}</span>
-    <h1 style="margin-top:6px">${esc(l.t)}</h1>
+    <h1 class="u5">${esc(l.t)}</h1>
     <p>Cette leçon est réservée aux abonnés. Le module 1 et trois exercices du simulateur sont gratuits ; un code d'accès débloque les ${LESSONS.length} leçons, les ${D.exercices.length} exercices et l'examen blanc complet.</p>
     ${unlockForm()}
     <p class="mute">Pas encore de code ? Le paiement en ligne arrive bientôt ; en attendant, demandez un code à l'administrateur.</p>
@@ -272,7 +275,7 @@ function sim() {
     <div class="winbar"><span>Saisie des journaux · ${ex.j} · ${ex.date.slice(3) === "12" ? "Décembre" : "Mars"}</span><span>Exercice en cours</span></div>
     <div class="menus" aria-hidden="true"><span>Fichier</span><span>Édition</span><span>Structure</span><span>Traitement</span><span>État</span><span>Fenêtre</span><span>?</span></div>
     <div class="scroll"><table class="grid" id="grid">
-      <thead><tr><th style="width:60px">Jour</th><th style="width:150px">Compte général</th><th style="width:130px">Compte tiers</th><th>Libellé</th><th class="n" style="width:130px">Débit</th><th class="n" style="width:130px">Crédit</th><th style="width:40px"></th></tr></thead>
+      <thead><tr><th class="u7">Jour</th><th class="u8">Compte général</th><th class="u9">Compte tiers</th><th>Libellé</th><th class="u9 n">Débit</th><th class="u9 n">Crédit</th><th class="u10"></th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
     <div class="totals" id="totals"></div>
@@ -348,7 +351,7 @@ function renderTotals() {
   $("#totals").innerHTML = `<div><small>Total débit</small><b>${fmt(td)}</b></div><div><small>Total crédit</small><b>${fmt(tc)}</b></div>
     <div class="${eq ? "eq" : diff ? "ko" : ""}"><small>${eq ? "Pièce équilibrée" : "Solde de la pièce"}</small><b>${fmt(Math.abs(diff))} ${diff > 0 ? "D" : diff < 0 ? "C" : ""}</b></div>`;
 }
-function showRes(r) { simState.res = r; $("#simres").innerHTML = `<div class="result ${r.k === "ok" ? "good" : r.k === "ko" ? "wrong" : ""}" style="${r.k === "hint" ? "background:var(--plane2)" : ""}">${r.h}</div>`; }
+function showRes(r) { simState.res = r; $("#simres").innerHTML = `<div class="result ${r.k === "ok" ? "good" : r.k === "ko" ? "wrong" : r.k === "hint" ? "hint" : ""}">${r.h}</div>`; }
 function validate() {
   const ex = exById(simState.id);
   const lines = simState.rows.map((r, i) => ({ i, c: r.c.trim(), t: r.t.trim().toUpperCase(), d: num(r.d), cr: num(r.cr) })).filter(x => x.c || x.d || x.cr);
@@ -402,7 +405,7 @@ function quiz() {
   if (!r) {
     app.innerHTML = `<section class="band"><div class="wrap">
       <h1>Quiz et examen blanc</h1>
-      <p style="max-width:62ch">Huit questions par module, ou vingt questions tirées de tout le programme pour l'examen blanc. Visez 80 % pour considérer un module maîtrisé.</p>
+      <p class="u11">Huit questions par module, ou vingt questions tirées de tout le programme pour l'examen blanc. Visez 80 % pour considérer un module maîtrisé.</p>
       <div class="picks">
         <button class="pick big" data-k="exam"><b>Examen blanc</b><span>${acc.actif ? "20 questions, tout le programme" : "Version gratuite : questions du module 1"}${st.best.exam != null ? ` · meilleur score ${st.best.exam} %` : ""}</span></button>
         ${D.modules.map((m, i) => pool(m.id).length ? `<button class="pick" data-k="${m.id}"><b>${i + 1}. ${esc(m.t)}</b><span>${pool(m.id).length} questions${st.best[m.id] != null ? ` · meilleur score ${st.best[m.id]} %` : ""}</span></button>` : `<a class="pick" href="#acces"><b>${i + 1}. ${esc(m.t)}</b><span>Réservé aux abonnés</span></a>`).join("")}
@@ -416,9 +419,9 @@ function quiz() {
     st.best[r.key] = Math.max(st.best[r.key] || 0, pct); save();
     app.innerHTML = `<section class="band"><div class="wrap"><h1>${esc(title)} : résultat</h1>
       <div class="qcard"><div class="score">${pct} %</div>
-      <p style="font-size:18px">${r.good} bonne${r.good > 1 ? "s" : ""} réponse${r.good > 1 ? "s" : ""} sur ${r.qs.length}. ${pct >= 80 ? "Module maîtrisé." : pct >= 50 ? "Bonne base : relisez les points ci-dessous." : "Reprenez les leçons concernées puis retentez."}</p>
+      <p class="u12">${r.good} bonne${r.good > 1 ? "s" : ""} réponse${r.good > 1 ? "s" : ""} sur ${r.qs.length}. ${pct >= 80 ? "Module maîtrisé." : pct >= 50 ? "Bonne base : relisez les points ci-dessous." : "Reprenez les leçons concernées puis retentez."}</p>
       ${r.wrong.length ? `<div class="review"><b>À revoir</b><ul>${r.wrong.map(q => `<li><b>${esc(q.q)}</b><br>Réponse : ${esc(q.o[q.a])}. <span class="mute">${esc(q.e)}</span></li>`).join("")}</ul></div>` : ""}
-      <div class="row" style="margin-top:16px"><button class="pri" id="again">Recommencer</button><button id="back">Autres quiz</button></div></div></div></section>`;
+      <div class="u13 row"><button class="pri" id="again">Recommencer</button><button id="back">Autres quiz</button></div></div></div></section>`;
     $("#again").onclick = () => startQuiz(r.key);
     $("#back").onclick = () => { qz.run = null; quiz(); };
     return;
@@ -427,11 +430,11 @@ function quiz() {
   app.innerHTML = `<section class="band"><div class="wrap"><h1>${esc(title)}</h1>
     <div class="qcard">
       <div class="qtop"><span>Question ${r.i + 1} sur ${r.qs.length}</span><span>${r.good} bonne${r.good > 1 ? "s" : ""} réponse${r.good > 1 ? "s" : ""}</span></div>
-      <div class="qprog"><i style="width:${100 * r.i / r.qs.length}%"></i></div>
+      <div class="qprog"><i data-w="${100 * r.i / r.qs.length}"></i></div>
       <p class="q">${esc(q.q)}</p>
       <div class="opts" id="qopts">${q.ord.map(i => `<button class="opt" data-i="${i}">${esc(q.o[i])}</button>`).join("")}</div>
       <div id="qfb"></div>
-      <div class="row" style="margin-top:16px;justify-content:space-between"><button id="quit">Abandonner</button><button class="pri" id="qnext" disabled>Question suivante →</button></div>
+      <div class="u14 row"><button id="quit">Abandonner</button><button class="pri" id="qnext" disabled>Question suivante →</button></div>
     </div></div></section>`;
   $("#qopts").onclick = e => {
     const b = e.target.closest(".opt"); if (!b || r.answered) return;
@@ -476,12 +479,12 @@ function progress() {
     <h2>Les quatre niveaux</h2>
     <div class="ladder">${LEVELS.map(x => `<div class="${x === lv ? "on" : ""}">${x[0]}<small>dès ${x[1]} % · ${x[2]}</small></div>`).join("")}</div>
     <p class="mute">Score = leçons (60 %) + exercices de saisie (25 %) + meilleur examen blanc (15 %).</p>
-    <h2 style="margin-top:28px">Par module</h2>
-    <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i style="width:${modPct(m)}%"></i></div><span>${modPct(m)} %${st.best[m.id] != null ? "" : ""}</span></div>`).join("")}</div>
-    <h2 style="margin-top:28px">Quiz par module</h2>
-    <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i style="width:${st.best[m.id] || 0}%"></i></div><span>${st.best[m.id] != null ? st.best[m.id] + " %" : "—"}</span></div>`).join("")}</div>
-    <div class="row" style="margin-top:28px"><a class="btn pri" href="#lecon-${nextLesson().id}">Continuer le parcours</a><button id="reset">Réinitialiser ma progression</button></div>
-    <p class="mute" style="margin-top:8px">${acc.actif ? "La progression est enregistrée sur votre compte et suit votre code d'accès d'un appareil à l'autre." : "Sans code d'accès, la progression est enregistrée dans ce navigateur uniquement."}</p>
+    <h2 class="u15">Par module</h2>
+    <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i data-w="${modPct(m)}"></i></div><span>${modPct(m)} %${st.best[m.id] != null ? "" : ""}</span></div>`).join("")}</div>
+    <h2 class="u15">Quiz par module</h2>
+    <div class="bars">${D.modules.map((m, i) => `<div class="bar"><span>${i + 1}. ${esc(m.t)}</span><div class="meter"><i data-w="${st.best[m.id] || 0}"></i></div><span>${st.best[m.id] != null ? st.best[m.id] + " %" : "—"}</span></div>`).join("")}</div>
+    <div class="u15 row"><a class="btn pri" href="#lecon-${nextLesson().id}">Continuer le parcours</a><button id="reset">Réinitialiser ma progression</button></div>
+    <p class="u16 mute">${acc.actif ? "La progression est enregistrée sur votre compte et suit votre code d'accès d'un appareil à l'autre." : "Sans code d'accès, la progression est enregistrée dans ce navigateur uniquement."}</p>
   </div></section>`;
   const rb = $("#reset");
   rb.onclick = () => {
@@ -501,10 +504,10 @@ function access() {
         <div class="stat"><span>Formule</span><b>${esc(i.plan)}</b></div>
         <div class="stat"><span>Appareils connectés</span><b>${esc(i.appareils)} / ${esc(i.maxAppareils)}</b></div>
       </div>
-      <p style="max-width:62ch">Tout le contenu est débloqué et votre progression est enregistrée sur le serveur. La déconnexion libère la place de cet appareil.</p>
+      <p class="u11">Tout le contenu est débloqué et votre progression est enregistrée sur le serveur. La déconnexion libère la place de cet appareil.</p>
       <div class="row"><a class="btn pri" href="#lecon-${nextLesson().id}">Continuer le parcours</a><button id="logout">Déconnecter cet appareil</button></div>
       <p id="logoutmsg" role="status" class="mute"></p>` : `
-      <p style="max-width:62ch">La version gratuite comprend le module 1, trois exercices du simulateur, le glossaire et un quiz. Un code d'accès débloque les dix modules, les douze exercices, l'examen blanc et l'enregistrement de votre progression sur le serveur.</p>
+      <p class="u11">La version gratuite comprend le module 1, trois exercices du simulateur, le glossaire et un quiz. Un code d'accès débloque les dix modules, les douze exercices, l'examen blanc et l'enregistrement de votre progression sur le serveur.</p>
       <div class="lockbox">${unlockForm()}</div>
       <p class="mute">Le paiement en ligne arrive bientôt ; en attendant, demandez un code à l'administrateur. Un code fonctionne sur un nombre limité d'appareils.</p>`}
   </div></section>`;

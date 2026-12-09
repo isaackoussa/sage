@@ -180,3 +180,28 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 a.pick{color:inherit;text-decoration:none;opacity:.75}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);font-weight:600;text-align:left}}
 td.warn{color:var(--bad,#b42318);font-weight:700}
+
+/* Styles utilitaires (remplacent les attributs style="" : la CSP n'autorise plus les styles en ligne) */
+.u1{margin:0 !important}
+.u2{stroke:none !important}
+.u3{margin-top:12px !important}
+.u4{margin-top:10px !important}
+.u5{margin-top:6px !important}
+.u6{font-size:18px !important;font-weight:600 !important}
+.u7{width:60px !important}
+.u8{width:150px !important}
+.u9{width:130px !important}
+.u10{width:40px !important}
+.u11{max-width:62ch !important}
+.u12{font-size:18px !important}
+.u13{margin-top:16px !important}
+.u14{margin-top:16px !important;justify-content:space-between !important}
+.u15{margin-top:28px !important}
+.u16{margin-top:8px !important}
+.u17{max-width:66ch !important}
+.u18{align-items:end !important;margin:12px 0 8px !important}
+.u19{flex:2 1 220px !important}
+.u20{flex:1 1 120px !important}
+.u21{flex:1 1 140px !important}
+.u22{margin:10px 0 !important}
+.result.hint{background:var(--plane2)}
