@@ -2,7 +2,7 @@
    Limité par IP (règle Netlify + blocage applicatif) ; réponse identique et ralentie en cas d'échec. */
 import { randomUUID } from "node:crypto";
 import { secrets, store, erreur, json, sameOrigin, readJson, normCode, validCodeShape, codeKey, actif,
-  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ajoutsRecents, maxAjouts, ipBloquee, noterEchec, majAbo, ABANDON } from "../lib/securite.mjs";
+  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ajoutsRecents, maxAjouts, ipBloquee, noterEchec, majAbo, ABANDON, migrerSiAncien } from "../lib/securite.mjs";
 
 export default async (req, context) => {
   if (!sameOrigin(req)) return erreur("Origine refusée", 403);
@@ -22,8 +22,10 @@ export default async (req, context) => {
   };
   if (!validCodeShape(code)) return echec();
 
-  const key = codeKey(code, sec.pepper);
-  if (!actif(await store().get(key, { type: "json" }))) return echec();
+  let key = codeKey(code, sec.pepper);
+  let rec0 = await store().get(key, { type: "json" });
+  if (!rec0) { const k2 = await migrerSiAncien(code, sec); if (k2) { key = k2; rec0 = await store().get(key, { type: "json" }); } }
+  if (!actif(rec0)) return echec();
 
   const d = randomUUID();
   let now, plein = false, rotation = false;

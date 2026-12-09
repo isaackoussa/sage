@@ -23,7 +23,10 @@ export const jetonAdminRobuste = t => typeof t === "string" && t.length >= 40 &&
 export function secrets() {
   const session = env("SESSION_SECRET"), pepper = env("CODE_PEPPER");
   if (session.length < 32 || pepper.length < 32) return null;
-  return { session, pepper, admin: env("ADMIN_TOKEN") };
+  // Rotation : l'ancien poivre (CODE_PEPPER_ANCIEN) reste accepté ; chaque fiche est migrée vers le nouveau
+  // à la première utilisation de son code. Les codes vendus restent donc valables après un changement.
+  const ancien = env("CODE_PEPPER_ANCIEN");
+  return { session, pepper, ancien: ancien.length >= 32 && ancien !== pepper ? ancien : null, admin: env("ADMIN_TOKEN") };
 }
 export const store = () => getStore({ name: "academie-abonnes", consistency: "strong" });
 
@@ -190,6 +193,22 @@ export async function majAbo(key, modifier, essais = 6) {
     await pause(20 + Math.random() * 60 * (i + 1));
   }
   throw new Error("Conflit d'écriture persistant sur " + key.slice(0, 16));
+}
+
+/* Migration d'une fiche de l'ancien poivre vers le nouveau (au moment où son code est saisi).
+   Renvoie la nouvelle clé, ou null si le code n'existe pas non plus sous l'ancien poivre. */
+export async function migrerSiAncien(code, sec) {
+  if (!sec.ancien) return null;
+  const st = store(), ancienne = codeKey(code, sec.ancien), nouvelle = codeKey(code, sec.pepper);
+  const rec = await st.get(ancienne, { type: "json" });
+  if (!rec) return null;
+  rec.anciensIds = [...(rec.anciensIds || []), ancienne.slice(4, 16)]; // le filigrane des anciens contenus reste traçable
+  rec.v = (rec.v || 1) + 1; rec.appareils = [];                        // anciennes sessions invalidées
+  await st.setJSON(nouvelle, rec, { onlyIfNew: true });
+  const prog = await st.get("prog/" + ancienne.slice(4), { type: "json" });
+  if (prog) await st.setJSON("prog/" + nouvelle.slice(4), prog, { onlyIfNew: true });
+  await st.delete(ancienne); await st.delete("prog/" + ancienne.slice(4));
+  return nouvelle;
 }
 
 /* Vérifie la session de la requête. Renvoie { t, rec, key } ou { refus: Response }. */

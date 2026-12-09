@@ -161,6 +161,23 @@ ok("IP jamais stockée en clair", ![...globalThis.__BLOBS__.keys(), ...globalThi
   ok("journal : ni code ni IP en clair", !JSON.stringify(j).includes(cr2.code.slice(5)) && !JSON.stringify(j).includes("192.0.2.66"));
 }
 
+// Point 7 : rotation de CODE_PEPPER sans perdre les abonnés
+{
+  const c7 = await (await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Rotation", jours: 30, maxAppareils: 2 }, auth: A }), { ip: "198.51.100.20" })).json();
+  const ck7 = cookieOf(await unlock(req("/api/unlock", { method: "POST", body: { code: c7.code } })));
+  await progress(req("/api/progress", { method: "PUT", body: { done: { lecon7: true } }, cookie: ck7 }));
+  const marqueAvant = (await (await contenu(req("/api/contenu", { cookie: ck7 }))).json()).glossaire[0][1];
+  process.env.CODE_PEPPER_ANCIEN = process.env.CODE_PEPPER; process.env.CODE_PEPPER = "q".repeat(40);
+  const u7 = await unlock(req("/api/unlock", { method: "POST", body: { code: c7.code } }));
+  ok("rotation du poivre : l'ancien code reste valable", u7.status === 200);
+  const pr7 = await (await progress(req("/api/progress", { cookie: cookieOf(u7) }))).json();
+  ok("rotation du poivre : progression conservée", pr7.done.lecon7 === true);
+  ok("rotation du poivre : ancienne fiche supprimée", ![...globalThis.__BLOBS__.keys()].some(k => k.startsWith("abo/" + c7.acces.id)));
+  const idf7 = await (await admin(req("/api/admin", { method: "POST", body: { action: "identifier", texte: marqueAvant }, auth: A }), { ip: "198.51.100.20" })).json();
+  ok("rotation du poivre : une fuite d'avant la rotation reste traçable", idf7.acces[0].nom === "Rotation");
+  process.env.CODE_PEPPER = process.env.CODE_PEPPER_ANCIEN; delete process.env.CODE_PEPPER_ANCIEN;
+}
+
 // Échec fermé sans secrets
 process.env.SESSION_SECRET = "court";
 ok("sans secret valide, service fermé", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 503 && (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 503);

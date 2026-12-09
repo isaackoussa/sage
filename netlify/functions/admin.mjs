@@ -109,7 +109,15 @@ export default async (req, context) => {
       if (typeof body.texte !== "string") return erreur("Texte manquant", 400);
       const ids = lire(body.texte).slice(0, 10);
       const trouves = [];
-      for (const id of ids) { const f = await trouver(st, id); trouves.push(f ? resume(f.key, f.rec) : { id, nom: "(accès supprimé ou inconnu)" }); }
+      let tous = null;
+      for (const id of ids) {
+        let f = await trouver(st, id);
+        if (!f) { // identifiant d'avant une rotation de CODE_PEPPER ?
+          tous ??= await Promise.all((await st.list({ prefix: "abo/" })).blobs.map(async b => ({ key: b.key, rec: await st.get(b.key, { type: "json" }) })));
+          f = tous.find(x => x.rec?.anciensIds?.includes(id)) || null;
+        }
+        trouves.push(f ? resume(f.key, f.rec) : { id, nom: "(accès supprimé ou inconnu)" });
+      }
       await journal(st, { action: "identifier", ids }, ip, sec);
       return json({ marques: ids.length, acces: trouves });
     }
