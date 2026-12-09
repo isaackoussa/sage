@@ -1,5 +1,5 @@
 /* POST /api/unlock { code } : échange un code d'accès contre un cookie de session.
-   Limité à 5 essais par minute et par IP (règle Netlify) ; réponse identique et ralentie en cas d'échec. */
+   Limité par IP (règle Netlify + blocage applicatif) ; réponse identique et ralentie en cas d'échec. */
 import { randomUUID } from "node:crypto";
 import { secrets, store, erreur, json, sameOrigin, readJson, normCode, validCodeShape, codeKey, actif,
   signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ajoutsRecents, maxAjouts, ipBloquee, noterEchec, majAbo, ABANDON } from "../lib/securite.mjs";
@@ -9,10 +9,17 @@ export default async (req, context) => {
   const sec = secrets();
   if (!sec) return erreur("Service indisponible", 503);
   const ip = context?.ip;
-  if (await ipBloquee(ip, sec.pepper)) return erreur("Trop d'essais. Réessayez dans 15 minutes.", 429, { "retry-after": "900" });
+  // Une IP bloquée ne peut plus essayer de codes faux, mais un code VALIDE passe toujours : des abonnés qui
+  // partagent une IP (opérateur mobile, cybercafé, salle de cours) ne sont pas privés d'accès par un tiers.
+  const bloquee = await ipBloquee(ip, sec.pepper);
   const body = await readJson(req, 512);
   const code = normCode(body?.code);
-  const echec = async () => { await noterEchec(ip, sec.pepper); await pause(400 + Math.random() * 300); return erreur("Code invalide ou expiré", 401); };
+  const echec = async () => {
+    await noterEchec(ip, sec.pepper);
+    await pause(400 + Math.random() * 300);
+    return bloquee ? erreur("Trop d'essais depuis ce réseau. Vérifiez votre code ou réessayez dans 15 minutes.", 429, { "retry-after": "900" })
+                   : erreur("Code invalide ou expiré", 401);
+  };
   if (!validCodeShape(code)) return echec();
 
   const key = codeKey(code, sec.pepper);

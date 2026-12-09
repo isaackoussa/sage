@@ -121,9 +121,12 @@ ok("après déconnexion, la place est libérée", (await unlock(req("/api/unlock
 // Anti-force brute par IP
 const ctx = { ip: "203.0.113.9" };
 let st429 = 0;
-for (let i = 0; i < 12; i++) st429 = (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), ctx)).status;
-ok("IP bloquée après 10 échecs", st429 === 429);
-ok("bon code refusé aussi pendant le blocage", (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }), ctx)).status === 429);
+for (let i = 0; i < 22; i++) st429 = (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), ctx)).status;
+ok("IP bloquée après 20 échecs", st429 === 429);
+{
+  const c6 = await (await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Voisin", jours: 30 }, auth: A }))).json();
+  ok("Point 4 : un abonné sur une IP bloquée peut quand même entrer avec un code valide", (await unlock(req("/api/unlock", { method: "POST", body: { code: c6.code } }), ctx)).status === 200);
+}
 ok("autre IP non bloquée", (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), { ip: "198.51.100.1" })).status === 401);
 ok("IP jamais stockée en clair", ![...globalThis.__BLOBS__.keys(), ...globalThis.__BLOBS__.values()].some(v => v.includes("203.0.113.9")));
 

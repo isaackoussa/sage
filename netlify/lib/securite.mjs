@@ -125,7 +125,7 @@ export const pause = ms => new Promise(res => setTimeout(res, ms));
    au-delà de MAX_ECHECS échecs dans la fenêtre, l'IP est bloquée jusqu'à expiration de la fenêtre.
    L'IP n'est jamais stockée en clair (HMAC). Compteur approximatif sous forte concurrence : c'est une
    défense en profondeur, la vraie barrière étant l'espace de 2^80 codes. */
-export const MAX_ECHECS = 10, FENETRE_MS = 15 * 60 * 1000;
+export const MAX_ECHECS = 20, FENETRE_MS = 15 * 60 * 1000;
 const cleIp = (ip, pepper) => "rl/" + hmac(pepper, "ip:" + String(ip || "inconnue")).toString("hex");
 export async function ipBloquee(ip, pepper) {
   const r = await store().get(cleIp(ip, pepper), { type: "json" });
