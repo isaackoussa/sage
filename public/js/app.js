@@ -67,7 +67,7 @@ function bindUnlock() {
     catch (err) { r = { ok: false, status: 0, data: {} }; }
     btn.disabled = false;
     if (!r.ok) {
-      msg.textContent = r.status === 429 ? "Trop d'essais. Patientez une minute avant de réessayer." : r.status === 0 ? "Serveur injoignable. Vérifiez votre connexion." : (r.data.erreur || "Code refusé.");
+      msg.textContent = r.status === 429 ? (r.data.erreur || "Trop d'essais. Patientez avant de réessayer.") : r.status === 0 ? "Serveur injoignable. Vérifiez votre connexion." : (r.data.erreur || "Code refusé.");
       return;
     }
     msg.textContent = "Accès débloqué.";

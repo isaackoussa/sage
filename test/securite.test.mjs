@@ -72,6 +72,15 @@ await logout(req("/api/logout", { method: "POST", body: {}, cookie: ck2 }));
 ok("après déconnexion, le jeton ne vaut plus rien", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 401);
 ok("après déconnexion, la place est libérée", (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 200);
 
+// Anti-force brute par IP
+const ctx = { ip: "203.0.113.9" };
+let st429 = 0;
+for (let i = 0; i < 12; i++) st429 = (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), ctx)).status;
+ok("IP bloquée après 10 échecs", st429 === 429);
+ok("bon code refusé aussi pendant le blocage", (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }), ctx)).status === 429);
+ok("autre IP non bloquée", (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), { ip: "198.51.100.1" })).status === 401);
+ok("IP jamais stockée en clair", ![...globalThis.__BLOBS__.keys(), ...globalThis.__BLOBS__.values()].some(v => v.includes("203.0.113.9")));
+
 // Échec fermé sans secrets
 process.env.SESSION_SECRET = "court";
 ok("sans secret valide, service fermé", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 503 && (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 503);

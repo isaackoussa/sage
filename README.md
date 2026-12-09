@@ -17,7 +17,7 @@ Gratuit : le module 1, trois exercices, le glossaire et le quiz du module 1. Le 
 | Menace | Protection |
 | --- | --- |
 | Lire le contenu payant sans payer | Seul `public/` est publié. Le contenu complet (`netlify/lib/contenu.mjs`) est intégré aux fonctions et servi par `/api/contenu` après vérification de la session. |
-| Deviner un code | Codes de 80 bits (`SAGE-XXXX-XXXX-XXXX-XXXX`), 5 essais par minute et par IP (limitation Netlify), réponse identique et ralentie en cas d'échec. |
+| Deviner un code | Codes de 80 bits (`SAGE-XXXX-XXXX-XXXX-XXXX`), réponse identique et ralentie en cas d'échec, blocage de l'IP 15 min après 10 échecs (compteur applicatif, IP jamais stockée en clair) en plus de la règle Netlify de 5 essais/min. |
 | Vol de la base des codes | Les codes ne sont jamais stockés : la clé est `HMAC-SHA256(CODE_PEPPER, code)`. |
 | Vol ou falsification de session | Jeton signé `HMAC-SHA256(SESSION_SECRET)` dans un cookie `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`, 30 jours au plus. |
 | Partage d'un code | Nombre d'appareils limité par code (2 par défaut) ; l'administrateur peut tout déconnecter. |

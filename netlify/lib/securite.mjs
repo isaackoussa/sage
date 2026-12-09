@@ -112,6 +112,24 @@ export function publicInfo(r) {
 }
 export const pause = ms => new Promise(res => setTimeout(res, ms));
 
+/* Anti-force brute applicatif (en plus de la règle Netlify, qui n'est pas appliquée sur toutes les formules) :
+   au-delà de MAX_ECHECS échecs dans la fenêtre, l'IP est bloquée jusqu'à expiration de la fenêtre.
+   L'IP n'est jamais stockée en clair (HMAC). Compteur approximatif sous forte concurrence : c'est une
+   défense en profondeur, la vraie barrière étant l'espace de 2^80 codes. */
+export const MAX_ECHECS = 10, FENETRE_MS = 15 * 60 * 1000;
+const cleIp = (ip, pepper) => "rl/" + hmac(pepper, "ip:" + String(ip || "inconnue")).toString("hex");
+export async function ipBloquee(ip, pepper) {
+  const r = await store().get(cleIp(ip, pepper), { type: "json" });
+  const recents = (r?.t || []).filter(t => Date.now() - t < FENETRE_MS);
+  return recents.length >= MAX_ECHECS;
+}
+export async function noterEchec(ip, pepper) {
+  const st = store(), k = cleIp(ip, pepper);
+  const r = await st.get(k, { type: "json" });
+  const t = (r?.t || []).filter(x => Date.now() - x < FENETRE_MS).concat(Date.now()).slice(-MAX_ECHECS * 2);
+  await st.setJSON(k, { t });
+}
+
 /* Vérifie la session de la requête. Renvoie { t, rec, key } ou { refus: Response }. */
 export async function verifierSession(req) {
   const sec = secrets();

@@ -2,15 +2,17 @@
    Limité à 5 essais par minute et par IP (règle Netlify) ; réponse identique et ralentie en cas d'échec. */
 import { randomUUID } from "node:crypto";
 import { secrets, store, erreur, json, sameOrigin, readJson, normCode, validCodeShape, codeKey, actif,
-  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS } from "../lib/securite.mjs";
+  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ipBloquee, noterEchec } from "../lib/securite.mjs";
 
-export default async (req) => {
+export default async (req, context) => {
   if (!sameOrigin(req)) return erreur("Origine refusée", 403);
   const sec = secrets();
   if (!sec) return erreur("Service indisponible", 503);
+  const ip = context?.ip;
+  if (await ipBloquee(ip, sec.pepper)) return erreur("Trop d'essais. Réessayez dans 15 minutes.", 429, { "retry-after": "900" });
   const body = await readJson(req, 512);
   const code = normCode(body?.code);
-  const echec = async () => { await pause(400 + Math.random() * 300); return erreur("Code invalide ou expiré", 401); };
+  const echec = async () => { await noterEchec(ip, sec.pepper); await pause(400 + Math.random() * 300); return erreur("Code invalide ou expiré", 401); };
   if (!validCodeShape(code)) return echec();
 
   const key = codeKey(code, sec.pepper);
