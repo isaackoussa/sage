@@ -30,10 +30,15 @@ async function api(path, method = "GET", body) {
 async function loadAccess() {
   try {
     const s = await api("/api/session");
-    if (!s.ok || !s.data.actif) { acc.actif = false; acc.info = null; return; }
+    if (!s.ok || !s.data.actif) {
+      acc.actif = false; acc.info = null;
+      // Session expirée ou révoquée : la progression locale appartenait au compte (elle reste sur le serveur).
+      if (s.ok && st.compte) wipeLocal();
+      return;
+    }
     const c = await api("/api/contenu");
     if (!c.ok || !c.data.modules) { acc.actif = false; return; }
-    acc.actif = true; acc.info = s.data;
+    acc.actif = true; acc.info = s.data; st.compte = true;
     D = c.data; rebuild();
     const p = await api("/api/progress");
     if (p.ok) {
@@ -41,11 +46,19 @@ async function loadAccess() {
       for (const k of ["done", "ex"]) st[k] = Object.assign({}, r[k] || {}, st[k]);
       for (const [k, v] of Object.entries(r.best || {})) st.best[k] = Math.max(st.best[k] || 0, v);
       st.last = st.last || r.last || null;
+      try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
       syncNow();
     }
   } catch (e) { acc.actif = false; }
 }
 let syncT = null;
+/* Ordinateur partagé (cybercafé, salle de cours) : rien de l'abonné ne reste dans le navigateur après la
+   déconnexion, et sa progression ne peut pas se mélanger au compte de l'utilisateur suivant. */
+function wipeLocal() {
+  clearTimeout(syncT);
+  st = { done: {}, ex: {}, best: {}, last: null };
+  try { localStorage.removeItem(KEY); } catch (e) {}
+}
 function syncNow() { if (acc.actif) api("/api/progress", "PUT", st).catch(() => {}); }
 function syncSoon() { if (!acc.actif) return; clearTimeout(syncT); syncT = setTimeout(syncNow, 1500); }
 const LOCKED = x => !!(x && x.lock);
@@ -458,7 +471,7 @@ function glossary() {
     <dl class="gl" id="gl"></dl></div></section>`;
   const draw = f => {
     const n = f.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-    const list = D.glossaire.filter(([t, d]) => (t + " " + d).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(n));
+    const list = D.glossaire.filter(([t, d]) => (t + " " + d).replace(/[\u200B-\u200D\u2060\u2062]/g, "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(n));
     $("#gl").innerHTML = list.length ? list.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join("") : `<p class="mute">Aucun terme ne correspond.</p>`;
   };
   draw("");
@@ -516,8 +529,8 @@ function access() {
   if (lo) lo.onclick = async () => {
     lo.disabled = true;
     try { await api("/api/logout", "POST", {}); } catch (e) {}
-    acc.actif = false; acc.info = null; D = window.SAGE; rebuild(); simState.rows = []; renderLevel(); access();
-    $("#unlockmsg").textContent = "Cet appareil est déconnecté.";
+    acc.actif = false; acc.info = null; wipeLocal(); D = window.SAGE; rebuild(); simState.rows = []; renderLevel(); access();
+    $("#unlockmsg").textContent = "Cet appareil est déconnecté. Votre progression reste enregistrée sur votre compte ; elle a été effacée de ce navigateur.";
   };
 }
 
