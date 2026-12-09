@@ -130,6 +130,22 @@ ok("IP bloquée après 20 échecs", st429 === 429);
 ok("autre IP non bloquée", (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), { ip: "198.51.100.1" })).status === 401);
 ok("IP jamais stockée en clair", ![...globalThis.__BLOBS__.keys(), ...globalThis.__BLOBS__.values()].some(v => v.includes("203.0.113.9")));
 
+// Point 5 : regroupement IPv6 /64 et purge des compteurs
+{
+  const { groupeIp, purgerCompteurs } = await import("../netlify/lib/securite.mjs");
+  ok("IPv6 regroupée par /64", groupeIp("2001:db8:1:2::abcd") === groupeIp("2001:0db8:0001:0002:ffff:1:2:3") && groupeIp("2001:db8:1:2::1") === "2001:db8:1:2::/64");
+  ok("IPv4 et IPv4 mappée identiques", groupeIp("::ffff:203.0.113.9") === "203.0.113.9" && groupeIp("n'importe quoi") === "inconnue");
+  const v6 = i => ({ ip: `2001:db8:aa:bb:${i.toString(16)}::1` });
+  let last = 0;
+  for (let i = 0; i < 21; i++) last = (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), v6(i))).status;
+  ok("changer d'adresse dans le même /64 ne contourne pas le blocage", last === 429);
+  const avant = [...globalThis.__BLOBS__.keys()].filter(k => k.startsWith("rl/")).length;
+  const kOld = [...globalThis.__BLOBS__.keys()].find(k => k.startsWith("rl/"));
+  globalThis.__BLOBS__.set(kOld, JSON.stringify({ t: [Date.now() - 864e5] }));
+  const pr = await purgerCompteurs();
+  ok("purge : seuls les compteurs expirés sont supprimés", pr.supprimes === 1 && [...globalThis.__BLOBS__.keys()].filter(k => k.startsWith("rl/")).length === avant - 1);
+}
+
 // Échec fermé sans secrets
 process.env.SESSION_SECRET = "court";
 ok("sans secret valide, service fermé", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 503 && (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 503);

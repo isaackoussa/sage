@@ -126,7 +126,32 @@ export const pause = ms => new Promise(res => setTimeout(res, ms));
    L'IP n'est jamais stockée en clair (HMAC). Compteur approximatif sous forte concurrence : c'est une
    défense en profondeur, la vraie barrière étant l'espace de 2^80 codes. */
 export const MAX_ECHECS = 20, FENETRE_MS = 15 * 60 * 1000;
-const cleIp = (ip, pepper) => "rl/" + hmac(pepper, "ip:" + String(ip || "inconnue")).toString("hex");
+/* Une IPv6 est regroupée par /64 (le bloc d'un seul abonné ou d'une seule machine) : sinon un attaquant
+   disposerait de milliards d'adresses, donc d'autant de compteurs neufs et d'entrées de stockage. */
+export function groupeIp(ip) {
+  let s = String(ip || "").trim().toLowerCase().replace(/%.*$/, "");
+  const v4 = s.match(/^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4) return v4[1];
+  if (!s.includes(":") || !/^[0-9a-f:]+$/.test(s)) return "inconnue";
+  const [g, d = ""] = s.split("::");
+  const G = g ? g.split(":") : [], Dr = d ? d.split(":") : [];
+  const full = s.includes("::") ? [...G, ...Array(Math.max(0, 8 - G.length - Dr.length)).fill("0"), ...Dr] : G;
+  if (full.length !== 8) return "inconnue";
+  return full.slice(0, 4).map(h => h.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+const cleIp = (ip, pepper) => "rl/" + hmac(pepper, "ip:" + groupeIp(ip)).toString("hex");
+
+/* Purge des compteurs expirés (appelée chaque jour par la fonction planifiée purge). */
+export async function purgerCompteurs() {
+  const st = store();
+  const { blobs } = await st.list({ prefix: "rl/" });
+  let n = 0;
+  for (const b of blobs) {
+    const r = await st.get(b.key, { type: "json" });
+    if (!(r?.t || []).some(t => Date.now() - t < FENETRE_MS)) { await st.delete(b.key); n++; }
+  }
+  return { examines: blobs.length, supprimes: n };
+}
 export async function ipBloquee(ip, pepper) {
   const r = await store().get(cleIp(ip, pepper), { type: "json" });
   const recents = (r?.t || []).filter(t => Date.now() - t < FENETRE_MS);
