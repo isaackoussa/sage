@@ -33,6 +33,11 @@
       <thead><tr><th>Nom</th><th>Formule</th><th>Statut</th><th>Expire le</th><th class="n">Appareils</th><th class="n">Nouveaux appareils (30 j)</th><th>Dernier accès</th><th>Actions</th></tr></thead>
       <tbody id="list"></tbody>
     </table></div>
+    <h2 style="margin-top:28px">Retrouver la source d'une fuite</h2>
+    <p class="mute" style="max-width:66ch">Collez un extrait du cours trouvé en ligne (site, PDF converti en texte, message WhatsApp…). Chaque abonné reçoit un texte marqué de façon invisible : l'outil indique de quel accès il provient.</p>
+    <form id="leak"><label for="leaktxt">Texte copié</label><textarea id="leaktxt" rows="5" maxlength="250000" required></textarea>
+      <button class="pri" style="margin-top:8px">Identifier</button></form>
+    <div id="leakres" role="status" style="margin-top:10px"></div>
   </div>
 </div></main>
 <script src="js/admin.js"></script>

@@ -44,6 +44,16 @@ ok("contenu complet servi avec session", c.status === 200 && full.modules[5].lec
 const s = await (await session(req("/api/session", { cookie: ck }))).json();
 ok("session active", s.actif === true && s.appareils === 1);
 
+// Point 3 : filigrane invisible par abonné
+{
+  const { lire } = await import("../netlify/lib/filigrane.mjs");
+  const texte = full.modules[5].lecons[0].html + full.quiz[3].e;
+  ok("filigrane : contenu marqué de l'identifiant de l'abonné", lire(texte).length === 1 && lire(texte)[0] === acces.id);
+  ok("filigrane : invisible (texte identique une fois les marques retirées)", full.modules[5].lecons[0].html.replace(/[\u2060\u200B\u200C\u200D\u2062]/g, "") === (await import("../netlify/lib/contenu.mjs")).default.modules[5].lecons[0].html);
+  const idf = await (await admin(req("/api/admin", { method: "POST", body: { action: "identifier", texte: "Extrait trouvé en ligne : " + full.modules[2].lecons[1].lead }, auth: A }))).json();
+  ok("filigrane : l'administration retrouve l'abonné d'origine", idf.acces.length === 1 && idf.acces[0].nom === "Awa script");
+}
+
 // Jeton altéré
 const [p, sig] = ck.split("=")[1].split(".");
 const payload = JSON.parse(Buffer.from(p, "base64url").toString()); payload.exp += 9e9;

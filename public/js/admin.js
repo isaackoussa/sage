@@ -65,4 +65,18 @@ $("#create").onsubmit = async e => {
     $("#create").reset(); refresh();
   } catch (err) { box.textContent = err.message; }
 };
+$("#leak").onsubmit = async e => {
+  e.preventDefault();
+  const out = $("#leakres"); out.textContent = "Analyse…";
+  try {
+    const r = await call({ action: "identifier", texte: $("#leaktxt").value });
+    out.replaceChildren();
+    if (!r.marques) { out.textContent = "Aucune marque trouvée : le texte a été retapé, nettoyé, ou provient de la partie gratuite."; return; }
+    for (const a of r.acces) {
+      const p = document.createElement("p"); p.className = "tip";
+      p.textContent = `Accès ${a.id} : ${a.nom}${a.statut ? ` (${a.statut}, créé le ${dt(a.creeLe)})` : ""}`;
+      out.append(p);
+    }
+  } catch (err) { out.textContent = err.message; }
+};
 }

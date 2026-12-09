@@ -1,6 +1,8 @@
 /* POST /api/admin : gestion des accès, réservée au porteur de ADMIN_TOKEN (Authorization: Bearer …).
-   Actions : creer, lister, revoquer, prolonger, reinitialiser (déconnecte tous les appareils).
+   Actions : creer, lister, revoquer, prolonger, reinitialiser (déconnecte tous les appareils),
+   identifier (retrouve l'abonné d'origine d'un texte copié grâce au filigrane).
    Le code en clair n'est renvoyé qu'une fois, à la création ; seul son HMAC est stocké. */
+import { lire } from "../lib/filigrane.mjs";
 import { secrets, store, json, erreur, readJson, secretEqual, newCode, codeKey, publicInfo, infoAdmin, pause, majAbo, ABANDON } from "../lib/securite.mjs";
 
 const DAY = 864e5;
@@ -23,7 +25,7 @@ export default async (req) => {
   const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!secretEqual(given, sec.admin, sec.session)) { await pause(500); return erreur("Non autorisé", 401); }
 
-  const body = await readJson(req, 2048);
+  const body = await readJson(req, 300000);
   if (!body || typeof body.action !== "string") return erreur("Requête invalide", 400);
   const st = store();
   const now = Date.now();
@@ -71,6 +73,14 @@ export default async (req) => {
       });
       if (res === ABANDON) return erreur("Accès introuvable", 404);
       return json({ acces: resume(f.key, r) });
+    }
+    case "identifier": {
+      // Retrouve l'abonné à l'origine d'un texte copié, grâce au filigrane invisible.
+      if (typeof body.texte !== "string") return erreur("Texte manquant", 400);
+      const ids = lire(body.texte).slice(0, 10);
+      const trouves = [];
+      for (const id of ids) { const f = await trouver(st, id); trouves.push(f ? resume(f.key, f.rec) : { id, nom: "(accès supprimé ou inconnu)" }); }
+      return json({ marques: ids.length, acces: trouves });
     }
     default:
       return erreur("Action inconnue", 400);
