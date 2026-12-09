@@ -4,7 +4,7 @@
    Le code en clair n'est renvoyé qu'une fois, à la création ; seul son HMAC est stocké. */
 import { lire } from "../lib/filigrane.mjs";
 import { secrets, store, json, erreur, readJson, secretEqual, newCode, codeKey, publicInfo, infoAdmin, pause, majAbo, ABANDON,
-  jetonAdminRobuste, ipBloquee, noterEchec, groupeIp, hmac } from "../lib/securite.mjs";
+  jetonAdminRobuste, ipBloquee, noterEchec, ipClient, groupeIp, hmac } from "../lib/securite.mjs";
 import { randomBytes } from "node:crypto";
 
 const DAY = 864e5;
@@ -41,7 +41,7 @@ async function compterRefus(st) {
 export default async (req, context) => {
   const sec = secrets();
   if (!sec || !jetonAdminRobuste(sec.admin)) return erreur("Administration désactivée : ADMIN_TOKEN absent ou trop faible (40 caractères variés minimum)", 503);
-  const ip = context?.ip;
+  const ip = ipClient(req, context);
   // Blocage du réseau de l'attaquant après 5 jetons faux en 15 minutes (le vrai jeton reste refusé pendant ce temps
   // pour ce réseau seulement : l'administrateur légitime, depuis un autre réseau, n'est pas gêné).
   if (await ipBloquee(ip, sec.pepper, "adm/", 5)) return erreur("Trop de tentatives. Réessayez dans 15 minutes.", 429, { "retry-after": "900" });

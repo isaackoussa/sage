@@ -2,13 +2,13 @@
    Limité par IP (règle Netlify + blocage applicatif) ; réponse identique et ralentie en cas d'échec. */
 import { randomUUID } from "node:crypto";
 import { secrets, store, erreur, json, sameOrigin, readJson, normCode, validCodeShape, codeKey, actif,
-  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ajoutsRecents, maxAjouts, ipBloquee, noterEchec, majAbo, ABANDON, migrerSiAncien } from "../lib/securite.mjs";
+  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ajoutsRecents, maxAjouts, ipBloquee, noterEchec, ipClient, majAbo, ABANDON, migrerSiAncien } from "../lib/securite.mjs";
 
 export default async (req, context) => {
   if (!sameOrigin(req)) return erreur("Origine refusée", 403);
   const sec = secrets();
   if (!sec) return erreur("Service indisponible", 503);
-  const ip = context?.ip;
+  const ip = ipClient(req, context);
   // Une IP bloquée ne peut plus essayer de codes faux, mais un code VALIDE passe toujours : des abonnés qui
   // partagent une IP (opérateur mobile, cybercafé, salle de cours) ne sont pas privés d'accès par un tiers.
   const bloquee = await ipBloquee(ip, sec.pepper);

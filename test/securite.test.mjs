@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+// Les délais anti-force brute (0,4 à 1,5 s) sont raccourcis pendant les tests pour que la suite reste rapide.
+const _st = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => _st(f, Math.min(ms ?? 0, 5), ...a);
 process.env.SESSION_SECRET = "s".repeat(40);
 process.env.CODE_PEPPER = "p".repeat(40);
 const TOK = "Zq8#vK2m!Lp4@Rt7$Wx1%Yb3^Nc6&Hd9*Fg0(Js5)";
 process.env.ADMIN_TOKEN = TOK;
 const fn = async n => (await import(`../netlify/functions/${n}.mjs`)).default;
-const [unlock, session, contenu, progress, logout, admin] = await Promise.all(["unlock", "session", "contenu", "progress", "logout", "admin"].map(fn));
+const [unlockFn, session, contenu, progress, logout, adminFn] = await Promise.all(["unlock", "session", "contenu", "progress", "logout", "admin"].map(fn));
+// Contexte Netlify simulé : une IP par défaut (un test peut en passer une autre, ou {} pour « aucune IP »).
+const unlock = (r, c = { ip: "198.51.100.77" }) => unlockFn(r, c);
+const admin = (r, c = { ip: "198.51.100.78" }) => adminFn(r, c);
 const O = "https://academie-sage-100.netlify.app";
 const req = (path, { method = "GET", body, cookie, origin = O, auth, ct = "application/json" } = {}) => new Request(O + path, {
   method, body: body === undefined ? undefined : JSON.stringify(body),
@@ -176,6 +181,16 @@ ok("IP jamais stockée en clair", ![...globalThis.__BLOBS__.keys(), ...globalThi
   const idf7 = await (await admin(req("/api/admin", { method: "POST", body: { action: "identifier", texte: marqueAvant }, auth: A }), { ip: "198.51.100.20" })).json();
   ok("rotation du poivre : une fuite d'avant la rotation reste traçable", idf7.acces[0].nom === "Rotation");
   process.env.CODE_PEPPER = process.env.CODE_PEPPER_ANCIEN; delete process.env.CODE_PEPPER_ANCIEN;
+}
+
+// Point 11 : adresse IP absente
+{
+  const { ipClient } = await import("../netlify/lib/securite.mjs");
+  ok("IP lue dans l'en-tête Netlify si le contexte n'en fournit pas", ipClient(new Request(O, { headers: { "x-nf-client-connection-ip": "203.0.113.50" } }), {}) === "203.0.113.50" && ipClient(new Request(O), {}) === null);
+  const avant = [...globalThis.__BLOBS__.keys()].filter(k => k.startsWith("rl/")).length;
+  let st11 = 0;
+  for (let i = 0; i < 22; i++) st11 = (await unlock(req("/api/unlock", { method: "POST", body: { code: "SAGE-ZZZZ-ZZZZ-ZZZZ-ZZZZ" } }), {})).status;
+  ok("sans IP : pas de compteur commun, personne n'est bloqué", st11 === 401 && [...globalThis.__BLOBS__.keys()].filter(k => k.startsWith("rl/")).length === avant);
 }
 
 // Échec fermé sans secrets

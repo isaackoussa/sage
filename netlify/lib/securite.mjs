@@ -145,6 +145,13 @@ export function groupeIp(ip) {
   if (full.length !== 8) return "inconnue";
   return full.slice(0, 4).map(h => h.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
+/* Adresse du client : fournie par Netlify (context.ip), sinon par l'en-tête posé par son CDN (non falsifiable
+   par le client, Netlify le réécrit). Sans adresse exploitable, on renvoie null : surtout pas un compteur
+   commun "inconnue", qui permettrait de bloquer TOUS les utilisateurs avec quelques faux codes. */
+export function ipClient(req, context) {
+  const ip = context?.ip || req.headers.get("x-nf-client-connection-ip") || "";
+  return groupeIp(ip) === "inconnue" ? null : ip;
+}
 const cleIp = (ip, pepper, zone = "") => "rl/" + zone + hmac(pepper, "ip:" + groupeIp(ip)).toString("hex");
 
 /* Purge des compteurs expirés (appelée chaque jour par la fonction planifiée purge). */
@@ -164,11 +171,13 @@ export async function purgerCompteurs() {
   return { examines: blobs.length + j.length + rf.length, supprimes: n };
 }
 export async function ipBloquee(ip, pepper, zone = "", max = MAX_ECHECS) {
+  if (!ip) return false;
   const r = await store().get(cleIp(ip, pepper, zone), { type: "json" });
   const recents = (r?.t || []).filter(t => Date.now() - t < FENETRE_MS);
   return recents.length >= max;
 }
 export async function noterEchec(ip, pepper, zone = "", max = MAX_ECHECS) {
+  if (!ip) return pause(1500); // pas de compteur commun : on ralentit simplement davantage la réponse
   const st = store(), k = cleIp(ip, pepper, zone);
   const r = await st.get(k, { type: "json" });
   const t = (r?.t || []).filter(x => Date.now() - x < FENETRE_MS).concat(Date.now()).slice(-max * 2);
