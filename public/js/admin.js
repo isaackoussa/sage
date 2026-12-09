@@ -21,9 +21,10 @@ function render(list) {
   for (const a of list) {
     const tr = document.createElement("tr");
     tr.append(td(a.nom, "Nom"), td(a.plan, "Formule"), td(a.statut === "actif" && !a.actif ? "expiré" : a.statut, "Statut"),
-      td(dt(a.expireLe), "Expire le"), td(`${a.appareils} / ${a.maxAppareils}`, "Appareils", "n"), td(dt(a.dernierAcces), "Dernier accès"));
+      td(dt(a.expireLe), "Expire le"), td(`${a.appareils} / ${a.maxAppareils}`, "Appareils", "n"),
+      td(`${a.ajouts30j} / ${a.maxAjouts30j}${a.suspect ? " ⚠ partage probable" : ""}`, "Nouveaux appareils (30 j)", a.suspect ? "n warn" : "n"), td(dt(a.dernierAcces), "Dernier accès"));
     const act = document.createElement("td"); act.dataset.l = "Actions";
-    for (const [lab, action, extra] of [["+30 j", "prolonger", { jours: 30 }], ["+1 an", "prolonger", { jours: 365 }], ["Déconnecter tout", "reinitialiser"], ["Révoquer", "revoquer"]]) {
+    for (const [lab, action, extra] of [["+30 j", "prolonger", { jours: 30 }], ["+1 an", "prolonger", { jours: 365 }], ["Déconnecter tout et remettre à zéro", "reinitialiser"], ["Révoquer", "revoquer"]]) {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = lab; b.style.cssText = "min-height:36px;padding:4px 10px;margin:2px;font-size:14px";
       b.onclick = async () => {

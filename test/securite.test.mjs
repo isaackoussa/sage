@@ -92,6 +92,22 @@ ok("après déconnexion, la place est libérée", (await unlock(req("/api/unlock
   ok("déverrouillage concurrent : fiche toujours révoquée et sans appareil", (r => r.statut === "revoque" && r.appareils.length === 0)(JSON.parse(globalThis.__BLOBS__.get(k4))));
 }
 
+// Point 2 : rotation d'appareils (partage d'un code par déconnexions successives)
+{
+  const c5 = await (await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Partage", jours: 30, maxAppareils: 1 }, auth: A }))).json();
+  const statuts = [];
+  for (let i = 0; i < 4; i++) {
+    const r = await unlock(req("/api/unlock", { method: "POST", body: { code: c5.code } }));
+    statuts.push(r.status);
+    if (r.status === 200) await logout(req("/api/logout", { method: "POST", body: {}, cookie: cookieOf(r) }));
+  }
+  ok("rotation : 3 nouveaux appareils par mois au plus (max 1 + 2)", statuts.join() === "200,200,200,409");
+  const l5 = (await (await admin(req("/api/admin", { method: "POST", body: { action: "lister" }, auth: A }))).json()).acces.find(a => a.id === c5.acces.id);
+  ok("rotation : signalée à l'administrateur", l5.suspect === true && l5.ajouts30j === 3);
+  await admin(req("/api/admin", { method: "POST", body: { action: "reinitialiser", id: c5.acces.id }, auth: A }));
+  ok("rotation : la remise à zéro par l'administrateur débloque", (await unlock(req("/api/unlock", { method: "POST", body: { code: c5.code } }))).status === 200);
+}
+
 // Anti-force brute par IP
 const ctx = { ip: "203.0.113.9" };
 let st429 = 0;

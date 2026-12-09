@@ -1,7 +1,7 @@
 /* POST /api/admin : gestion des accès, réservée au porteur de ADMIN_TOKEN (Authorization: Bearer …).
    Actions : creer, lister, revoquer, prolonger, reinitialiser (déconnecte tous les appareils).
    Le code en clair n'est renvoyé qu'une fois, à la création ; seul son HMAC est stocké. */
-import { secrets, store, json, erreur, readJson, secretEqual, newCode, codeKey, publicInfo, pause, majAbo, ABANDON } from "../lib/securite.mjs";
+import { secrets, store, json, erreur, readJson, secretEqual, newCode, codeKey, publicInfo, infoAdmin, pause, majAbo, ABANDON } from "../lib/securite.mjs";
 
 const DAY = 864e5;
 const cleanText = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, max);
@@ -14,7 +14,7 @@ async function trouver(st, id) {
   const rec = await st.get(blobs[0].key, { type: "json" });
   return rec ? { key: blobs[0].key, rec } : null;
 }
-const resume = (key, r) => ({ id: key.slice(4, 16), nom: r.nom, creeLe: r.creeLe, source: r.source, statut: r.statut, dernierAcces: r.dernierAcces || null, ...publicInfo(r) });
+const resume = (key, r) => ({ id: key.slice(4, 16), nom: r.nom, creeLe: r.creeLe, source: r.source, statut: r.statut, dernierAcces: r.dernierAcces || null, ...publicInfo(r), ...infoAdmin(r) });
 
 export default async (req) => {
   const sec = secrets();
@@ -63,7 +63,7 @@ export default async (req) => {
       if (body.action === "prolonger" && !jours) return erreur("Nombre de jours invalide", 400);
       const { rec: r, res } = await majAbo(f.key, r => {
         if (body.action === "revoquer") { r.statut = "revoque"; r.v += 1; r.appareils = []; }
-        if (body.action === "reinitialiser") { r.v += 1; r.appareils = []; }
+        if (body.action === "reinitialiser") { r.v += 1; r.appareils = []; r.ajouts = []; }
         if (body.action === "prolonger") {
           r.expireLe = new Date(Math.max(now, Date.parse(r.expireLe)) + jours * DAY).toISOString();
           if (r.statut !== "revoque") r.statut = "actif";

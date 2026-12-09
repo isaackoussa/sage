@@ -2,7 +2,7 @@
    Limité à 5 essais par minute et par IP (règle Netlify) ; réponse identique et ralentie en cas d'échec. */
 import { randomUUID } from "node:crypto";
 import { secrets, store, erreur, json, sameOrigin, readJson, normCode, validCodeShape, codeKey, actif,
-  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ipBloquee, noterEchec, majAbo, ABANDON } from "../lib/securite.mjs";
+  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ajoutsRecents, maxAjouts, ipBloquee, noterEchec, majAbo, ABANDON } from "../lib/securite.mjs";
 
 export default async (req, context) => {
   if (!sameOrigin(req)) return erreur("Origine refusée", 403);
@@ -19,17 +19,21 @@ export default async (req, context) => {
   if (!actif(await store().get(key, { type: "json" }))) return echec();
 
   const d = randomUUID();
-  let now, plein = false;
+  let now, plein = false, rotation = false;
   const { rec: maj, res } = await majAbo(key, r => {
     now = Date.now();
     if (!actif(r)) return ABANDON;
     r.appareils = (r.appareils || []).filter(a => now - Date.parse(a.vu) < DEVICE_IDLE_MS);
     if (r.appareils.length >= r.maxAppareils) { plein = true; return ABANDON; }
+    r.ajouts = ajoutsRecents(r, now);
+    if (r.ajouts.length >= maxAjouts(r)) { rotation = true; return ABANDON; }
+    r.ajouts.push(now);
     const iso = new Date(now).toISOString();
     r.appareils.push({ id: d, ajoute: iso, vu: iso });
     r.dernierAcces = iso;
   });
   if (plein) return erreur(`Ce code est déjà utilisé sur ${maj.maxAppareils} appareil(s). Déconnectez-en un ou contactez l'administrateur.`, 409);
+  if (rotation) return erreur("Ce code a été activé sur trop de nouveaux appareils ce mois-ci. Contactez l'administrateur pour le réinitialiser.", 409);
   if (res === ABANDON) return echec();
   const rec2 = maj;
 

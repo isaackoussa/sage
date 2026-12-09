@@ -10,6 +10,11 @@ export const COOKIE = "__Host-sage_sid";
 const DAY = 864e5;
 export const SESSION_MAX_MS = 30 * DAY;
 export const DEVICE_IDLE_MS = 60 * DAY;
+/* Anti-partage : un code ne peut ajouter qu'un nombre limité de NOUVEAUX appareils par période glissante,
+   même si des appareils se déconnectent entre-temps (rotation A → B → C…). */
+export const AJOUTS_FENETRE_MS = 30 * DAY;
+export const maxAjouts = r => (r.maxAppareils || 1) + 2;
+export const ajoutsRecents = (r, now = Date.now()) => (r.ajouts || []).filter(t => now - t < AJOUTS_FENETRE_MS);
 
 const env = k => (globalThis.Netlify?.env?.get(k) ?? process.env[k] ?? "");
 export function secrets() {
@@ -109,6 +114,10 @@ export async function readJson(req, maxBytes) {
 export const actif = r => !!r && r.statut === "actif" && Date.parse(r.expireLe) > Date.now();
 export function publicInfo(r) {
   return { actif: actif(r), plan: r.plan, expireLe: r.expireLe, appareils: (r.appareils || []).length, maxAppareils: r.maxAppareils };
+}
+export function infoAdmin(r) {
+  const n = ajoutsRecents(r).length;
+  return { ajouts30j: n, maxAjouts30j: maxAjouts(r), suspect: n >= maxAjouts(r) };
 }
 export const pause = ms => new Promise(res => setTimeout(res, ms));
 
