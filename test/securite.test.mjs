@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 process.env.SESSION_SECRET = "s".repeat(40);
 process.env.CODE_PEPPER = "p".repeat(40);
-process.env.ADMIN_TOKEN = "a".repeat(40);
+const TOK = "Zq8#vK2m!Lp4@Rt7$Wx1%Yb3^Nc6&Hd9*Fg0(Js5)";
+process.env.ADMIN_TOKEN = TOK;
 const fn = async n => (await import(`../netlify/functions/${n}.mjs`)).default;
 const [unlock, session, contenu, progress, logout, admin] = await Promise.all(["unlock", "session", "contenu", "progress", "logout", "admin"].map(fn));
 const O = "https://academie-sage-100.netlify.app";
@@ -15,7 +16,7 @@ let n = 0; const ok = (name, cond) => { assert.ok(cond, name); n++; console.log(
 // Administration
 ok("admin sans jeton refusé", (await admin(req("/api/admin", { method: "POST", body: { action: "lister" } }))).status === 401);
 ok("admin mauvais jeton refusé", (await admin(req("/api/admin", { method: "POST", body: { action: "lister" }, auth: "Bearer " + "b".repeat(40) }))).status === 401);
-const A = "Bearer " + "a".repeat(40);
+const A = "Bearer " + TOK;
 const cr = await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Awa <script>", jours: 30, maxAppareils: 1 }, auth: A }));
 const { code, acces } = await cr.json();
 ok("création de code", cr.status === 201 && /^SAGE(-[A-HJ-NP-Z2-9]{4}){4}$/.test(code));
@@ -144,6 +145,20 @@ ok("IP jamais stockée en clair", ![...globalThis.__BLOBS__.keys(), ...globalThi
   globalThis.__BLOBS__.set(kOld, JSON.stringify({ t: [Date.now() - 864e5] }));
   const pr = await purgerCompteurs();
   ok("purge : seuls les compteurs expirés sont supprimés", pr.supprimes === 1 && [...globalThis.__BLOBS__.keys()].filter(k => k.startsWith("rl/")).length === avant - 1);
+}
+
+// Point 6 : administration renforcée
+{
+  const { jetonAdminRobuste } = await import("../netlify/lib/securite.mjs");
+  ok("jeton faible refusé (répétitif ou trop court)", !jetonAdminRobuste("a".repeat(60)) && !jetonAdminRobuste("Court1!") && jetonAdminRobuste(TOK));
+  const att = { ip: "192.0.2.66" }, faux = "Bearer " + "b".repeat(40);
+  const st6 = [];
+  for (let i = 0; i < 6; i++) st6.push((await admin(req("/api/admin", { method: "POST", body: { action: "lister" }, auth: faux }), att)).status);
+  ok("admin : réseau bloqué après 5 jetons faux", st6.join() === "401,401,401,401,401,429");
+  ok("admin : l'administrateur sur un autre réseau n'est pas gêné", (await admin(req("/api/admin", { method: "POST", body: { action: "lister" }, auth: A }), { ip: "198.51.100.20" })).status === 200);
+  const jr = await (await admin(req("/api/admin", { method: "POST", body: { action: "journal" }, auth: A }), { ip: "198.51.100.20" })).json(), j = jr.journal;
+  ok("journal : actions enregistrées, refus comptés par jour", j.some(e => e.action === "revoquer") && j.some(e => e.action === "creer" && e.nom === "Koffi") && jr.refus[0].n >= 7 && [...globalThis.__BLOBS__.keys()].filter(k => k.startsWith("refus/")).length === 1);
+  ok("journal : ni code ni IP en clair", !JSON.stringify(j).includes(cr2.code.slice(5)) && !JSON.stringify(j).includes("192.0.2.66"));
 }
 
 // Échec fermé sans secrets

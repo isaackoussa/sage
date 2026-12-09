@@ -38,6 +38,11 @@
     <form id="leak"><label for="leaktxt">Texte copié</label><textarea id="leaktxt" rows="5" maxlength="250000" required></textarea>
       <button class="pri" style="margin-top:8px">Identifier</button></form>
     <div id="leakres" role="status" style="margin-top:10px"></div>
+    <h2 style="margin-top:28px">Journal d'administration</h2>
+    <p class="mute">Toutes les actions effectuées ici, et le nombre de tentatives de connexion refusées par jour.</p>
+    <button id="logbtn" type="button">Afficher le journal</button>
+    <div id="refus" class="mute" style="margin-top:10px"></div>
+    <ul id="log"></ul>
   </div>
 </div></main>
 <script src="js/admin.js"></script>

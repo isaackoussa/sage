@@ -79,4 +79,17 @@ $("#leak").onsubmit = async e => {
     }
   } catch (err) { out.textContent = err.message; }
 };
+$("#logbtn").onclick = async () => {
+  const ul = $("#log"); ul.replaceChildren();
+  try {
+    const r = await call({ action: "journal" });
+    $("#refus").textContent = r.refus.length ? "Connexions refusées : " + r.refus.map(x => `${x.jour} : ${x.n}`).join(" · ") : "Aucune connexion refusée.";
+    for (const e of r.journal) {
+      const li = document.createElement("li");
+      li.textContent = `${dt(e.le)} : ${e.action}${e.nom ? " · " + e.nom : ""}${e.id ? " (" + e.id + ")" : ""}${e.jours ? " · " + e.jours + " j" : ""}${e.ids ? " · marques " + e.ids.join(", ") : ""} · réseau ${e.reseau}`;
+      ul.append(li);
+    }
+    if (!r.journal.length) ul.append(Object.assign(document.createElement("li"), { textContent: "Journal vide." }));
+  } catch (err) { $("#refus").textContent = err.message; }
+};
 }

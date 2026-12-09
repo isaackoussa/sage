@@ -17,6 +17,9 @@ export const maxAjouts = r => (r.maxAppareils || 1) + 2;
 export const ajoutsRecents = (r, now = Date.now()) => (r.ajouts || []).filter(t => now - t < AJOUTS_FENETRE_MS);
 
 const env = k => (globalThis.Netlify?.env?.get(k) ?? process.env[k] ?? "");
+/* Un jeton d'administration doit être long ET varié (une phrase banale ou "aaaa…" est refusée).
+   Générer par exemple avec : openssl rand -base64 36 */
+export const jetonAdminRobuste = t => typeof t === "string" && t.length >= 40 && new Set(t).size >= 16;
 export function secrets() {
   const session = env("SESSION_SECRET"), pepper = env("CODE_PEPPER");
   if (session.length < 32 || pepper.length < 32) return null;
@@ -139,7 +142,7 @@ export function groupeIp(ip) {
   if (full.length !== 8) return "inconnue";
   return full.slice(0, 4).map(h => h.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
-const cleIp = (ip, pepper) => "rl/" + hmac(pepper, "ip:" + groupeIp(ip)).toString("hex");
+const cleIp = (ip, pepper, zone = "") => "rl/" + zone + hmac(pepper, "ip:" + groupeIp(ip)).toString("hex");
 
 /* Purge des compteurs expirés (appelée chaque jour par la fonction planifiée purge). */
 export async function purgerCompteurs() {
@@ -150,17 +153,22 @@ export async function purgerCompteurs() {
     const r = await st.get(b.key, { type: "json" });
     if (!(r?.t || []).some(t => Date.now() - t < FENETRE_MS)) { await st.delete(b.key); n++; }
   }
-  return { examines: blobs.length, supprimes: n };
+  // Journal d'administration conservé un an.
+  const { blobs: j } = await st.list({ prefix: "journal/" });
+  for (const b of j) if (Date.now() - Date.parse(b.key.slice(8, 32)) > 365 * DAY) { await st.delete(b.key); n++; }
+  const { blobs: rf } = await st.list({ prefix: "refus/" });
+  for (const b of rf) if (Date.now() - Date.parse(b.key.slice(6)) > 365 * DAY) { await st.delete(b.key); n++; }
+  return { examines: blobs.length + j.length + rf.length, supprimes: n };
 }
-export async function ipBloquee(ip, pepper) {
-  const r = await store().get(cleIp(ip, pepper), { type: "json" });
+export async function ipBloquee(ip, pepper, zone = "", max = MAX_ECHECS) {
+  const r = await store().get(cleIp(ip, pepper, zone), { type: "json" });
   const recents = (r?.t || []).filter(t => Date.now() - t < FENETRE_MS);
-  return recents.length >= MAX_ECHECS;
+  return recents.length >= max;
 }
-export async function noterEchec(ip, pepper) {
-  const st = store(), k = cleIp(ip, pepper);
+export async function noterEchec(ip, pepper, zone = "", max = MAX_ECHECS) {
+  const st = store(), k = cleIp(ip, pepper, zone);
   const r = await st.get(k, { type: "json" });
-  const t = (r?.t || []).filter(x => Date.now() - x < FENETRE_MS).concat(Date.now()).slice(-MAX_ECHECS * 2);
+  const t = (r?.t || []).filter(x => Date.now() - x < FENETRE_MS).concat(Date.now()).slice(-max * 2);
   await st.setJSON(k, { t });
 }
 
