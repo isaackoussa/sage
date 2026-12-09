@@ -2,7 +2,7 @@
    Limité à 5 essais par minute et par IP (règle Netlify) ; réponse identique et ralentie en cas d'échec. */
 import { randomUUID } from "node:crypto";
 import { secrets, store, erreur, json, sameOrigin, readJson, normCode, validCodeShape, codeKey, actif,
-  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ipBloquee, noterEchec } from "../lib/securite.mjs";
+  signToken, setCookie, publicInfo, pause, SESSION_MAX_MS, DEVICE_IDLE_MS, ipBloquee, noterEchec, majAbo, ABANDON } from "../lib/securite.mjs";
 
 export default async (req, context) => {
   if (!sameOrigin(req)) return erreur("Origine refusée", 403);
@@ -16,23 +16,26 @@ export default async (req, context) => {
   if (!validCodeShape(code)) return echec();
 
   const key = codeKey(code, sec.pepper);
-  const st = store();
-  const rec = await st.get(key, { type: "json" });
-  if (!actif(rec)) return echec();
+  if (!actif(await store().get(key, { type: "json" }))) return echec();
 
-  const now = Date.now();
-  rec.appareils = (rec.appareils || []).filter(a => now - Date.parse(a.vu) < DEVICE_IDLE_MS);
-  if (rec.appareils.length >= rec.maxAppareils) {
-    return erreur(`Ce code est déjà utilisé sur ${rec.maxAppareils} appareil(s). Déconnectez-en un ou contactez l'administrateur.`, 409);
-  }
-  const d = randomUUID(), iso = new Date(now).toISOString();
-  rec.appareils.push({ id: d, ajoute: iso, vu: iso });
-  rec.dernierAcces = iso;
-  await st.setJSON(key, rec);
+  const d = randomUUID();
+  let now, plein = false;
+  const { rec: maj, res } = await majAbo(key, r => {
+    now = Date.now();
+    if (!actif(r)) return ABANDON;
+    r.appareils = (r.appareils || []).filter(a => now - Date.parse(a.vu) < DEVICE_IDLE_MS);
+    if (r.appareils.length >= r.maxAppareils) { plein = true; return ABANDON; }
+    const iso = new Date(now).toISOString();
+    r.appareils.push({ id: d, ajoute: iso, vu: iso });
+    r.dernierAcces = iso;
+  });
+  if (plein) return erreur(`Ce code est déjà utilisé sur ${maj.maxAppareils} appareil(s). Déconnectez-en un ou contactez l'administrateur.`, 409);
+  if (res === ABANDON) return echec();
+  const rec2 = maj;
 
-  const exp = Math.min(Date.parse(rec.expireLe), now + SESSION_MAX_MS);
-  const tok = signToken({ k: key, d, v: rec.v, exp }, sec.session);
-  return json({ ok: true, ...publicInfo(rec) }, 200, { "set-cookie": setCookie(tok, exp) });
+  const exp = Math.min(Date.parse(rec2.expireLe), now + SESSION_MAX_MS);
+  const tok = signToken({ k: key, d, v: rec2.v, exp }, sec.session);
+  return json({ ok: true, ...publicInfo(rec2) }, 200, { "set-cookie": setCookie(tok, exp) });
 };
 
 export const config = {

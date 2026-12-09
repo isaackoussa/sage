@@ -72,6 +72,26 @@ await logout(req("/api/logout", { method: "POST", body: {}, cookie: ck2 }));
 ok("après déconnexion, le jeton ne vaut plus rien", (await contenu(req("/api/contenu", { cookie: ck2 }))).status === 401);
 ok("après déconnexion, la place est libérée", (await unlock(req("/api/unlock", { method: "POST", body: { code: cr2.code } }))).status === 200);
 
+// Point 1 : écritures concurrentes, une révocation n'est jamais écrasée
+{
+  const c3 = await (await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Race", jours: 30, maxAppareils: 3 }, auth: A }))).json();
+  const ck3 = cookieOf(await unlock(req("/api/unlock", { method: "POST", body: { code: c3.code } })));
+  const k3 = [...globalThis.__BLOBS__.keys()].find(k => k.startsWith("abo/" + c3.acces.id));
+  const r3 = JSON.parse(globalThis.__BLOBS__.get(k3)); r3.appareils[0].vu = new Date(Date.now() - 3 * 864e5).toISOString();
+  globalThis.__BLOBS__.set(k3, JSON.stringify(r3)); // visite datée de 3 jours : la session va réécrire "vu"
+  const revoque = () => admin(req("/api/admin", { method: "POST", body: { action: "revoquer", id: c3.acces.id }, auth: A }));
+  globalThis.__AVANT_ECRITURE__ = revoque; // la révocation arrive entre la lecture et l'écriture de la session
+  const s3 = await (await session(req("/api/session", { cookie: ck3 }))).json();
+  ok("visite concurrente d'une révocation : refusée", s3.actif === false);
+  ok("visite concurrente : la révocation n'est pas écrasée", JSON.parse(globalThis.__BLOBS__.get(k3)).statut === "revoque");
+
+  const c4 = await (await admin(req("/api/admin", { method: "POST", body: { action: "creer", nom: "Race2", jours: 30, maxAppareils: 3 }, auth: A }))).json();
+  globalThis.__AVANT_ECRITURE__ = () => admin(req("/api/admin", { method: "POST", body: { action: "revoquer", id: c4.acces.id }, auth: A }));
+  ok("déverrouillage concurrent d'une révocation : refusé", (await unlock(req("/api/unlock", { method: "POST", body: { code: c4.code } }))).status === 401);
+  const k4 = [...globalThis.__BLOBS__.keys()].find(k => k.startsWith("abo/" + c4.acces.id));
+  ok("déverrouillage concurrent : fiche toujours révoquée et sans appareil", (r => r.statut === "revoque" && r.appareils.length === 0)(JSON.parse(globalThis.__BLOBS__.get(k4))));
+}
+
 // Anti-force brute par IP
 const ctx = { ip: "203.0.113.9" };
 let st429 = 0;

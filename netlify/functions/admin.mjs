@@ -1,7 +1,7 @@
 /* POST /api/admin : gestion des accès, réservée au porteur de ADMIN_TOKEN (Authorization: Bearer …).
    Actions : creer, lister, revoquer, prolonger, reinitialiser (déconnecte tous les appareils).
    Le code en clair n'est renvoyé qu'une fois, à la création ; seul son HMAC est stocké. */
-import { secrets, store, json, erreur, readJson, secretEqual, newCode, codeKey, publicInfo, pause } from "../lib/securite.mjs";
+import { secrets, store, json, erreur, readJson, secretEqual, newCode, codeKey, publicInfo, pause, majAbo, ABANDON } from "../lib/securite.mjs";
 
 const DAY = 864e5;
 const cleanText = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, max);
@@ -59,16 +59,17 @@ export default async (req) => {
     case "reinitialiser": {
       const f = await trouver(st, body.id);
       if (!f) return erreur("Accès introuvable", 404);
-      const r = f.rec;
-      if (body.action === "revoquer") { r.statut = "revoque"; r.v += 1; r.appareils = []; }
-      if (body.action === "reinitialiser") { r.v += 1; r.appareils = []; }
-      if (body.action === "prolonger") {
-        const jours = intIn(body.jours, 1, 1100, 0);
-        if (!jours) return erreur("Nombre de jours invalide", 400);
-        r.expireLe = new Date(Math.max(now, Date.parse(r.expireLe)) + jours * DAY).toISOString();
-        if (r.statut !== "revoque") r.statut = "actif";
-      }
-      await st.setJSON(f.key, r);
+      const jours = intIn(body.jours, 1, 1100, 0);
+      if (body.action === "prolonger" && !jours) return erreur("Nombre de jours invalide", 400);
+      const { rec: r, res } = await majAbo(f.key, r => {
+        if (body.action === "revoquer") { r.statut = "revoque"; r.v += 1; r.appareils = []; }
+        if (body.action === "reinitialiser") { r.v += 1; r.appareils = []; }
+        if (body.action === "prolonger") {
+          r.expireLe = new Date(Math.max(now, Date.parse(r.expireLe)) + jours * DAY).toISOString();
+          if (r.statut !== "revoque") r.statut = "actif";
+        }
+      });
+      if (res === ABANDON) return erreur("Accès introuvable", 404);
       return json({ acces: resume(f.key, r) });
     }
     default:

@@ -130,6 +130,26 @@ export async function noterEchec(ip, pepper) {
   await st.setJSON(k, { t });
 }
 
+/* Mise à jour atomique d'une fiche : lecture avec etag, modification, écriture seulement si la fiche n'a pas
+   changé entre-temps (onlyIfMatch) ; sinon on relit et on recommence. Évite qu'une écriture concurrente
+   (ex. une visite pendant une révocation) n'écrase une modification.
+   modifier(rec) modifie rec sur place et renvoie un résultat ; renvoyer ABANDON annule l'écriture. */
+export const ABANDON = Symbol("abandon");
+export async function majAbo(key, modifier, essais = 6) {
+  const st = store();
+  for (let i = 0; i < essais; i++) {
+    const cur = await st.getWithMetadata(key, { type: "json" });
+    if (!cur?.data) return { rec: null, res: ABANDON };
+    const rec = cur.data;
+    const res = await modifier(rec);
+    if (res === ABANDON) return { rec, res };
+    const { modified } = await st.setJSON(key, rec, { onlyIfMatch: cur.etag });
+    if (modified) return { rec, res };
+    await pause(20 + Math.random() * 60 * (i + 1));
+  }
+  throw new Error("Conflit d'écriture persistant sur " + key.slice(0, 16));
+}
+
 /* Vérifie la session de la requête. Renvoie { t, rec, key } ou { refus: Response }. */
 export async function verifierSession(req) {
   const sec = secrets();
@@ -142,8 +162,14 @@ export async function verifierSession(req) {
     return { refus: erreur("Accès expiré ou révoqué", 401, { "set-cookie": clearCookie }) };
   }
   if (Date.now() - Date.parse(appareil.vu) > DAY) {
-    appareil.vu = new Date().toISOString();
-    await store().setJSON(t.k, rec);
+    // Mise à jour conditionnelle : ne ressuscite jamais une fiche révoquée entre la lecture et l'écriture.
+    const { rec: r2, res } = await majAbo(t.k, r => {
+      const a = r.appareils?.find(x => x.id === t.d);
+      if (!actif(r) || r.v !== t.v || !a) return ABANDON;
+      a.vu = new Date().toISOString();
+    });
+    if (res === ABANDON) return { refus: erreur("Accès expiré ou révoqué", 401, { "set-cookie": clearCookie }) };
+    return { t, rec: r2, key: t.k, sec };
   }
   return { t, rec, key: t.k, sec };
 }
